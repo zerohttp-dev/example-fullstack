@@ -206,7 +206,10 @@ const (
 func Load() (Config, error) {
 	fc := defaultFileConfig()
 
-	loader := zcconfig.New(AppName)
+	// The shipped config files are public templates and are commonly copied or
+	// mounted with mode 0644. Production services should keep the default
+	// permission check and restrict their config file.
+	loader := zcconfig.New(AppName, zcconfig.WithoutConfigFilePermissionCheck())
 	if err := loader.Register(&fc); err != nil {
 		return Config{}, fmt.Errorf("register config: %w", err)
 	}
