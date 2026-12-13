@@ -1,5 +1,7 @@
 # zerohttp-example-fullstack
 
+[![Coverage Status](https://coveralls.io/repos/github/zerohttp-dev/example-fullstack/badge.svg?branch=master)](https://coveralls.io/github/zerohttp-dev/example-fullstack?branch=master)
+
 A full-stack starter: a [Solid](https://solidjs.com/) single-page app served by a
 [zerohttp](https://github.com/zerohttp-dev/zerohttp) Go API. The built frontend is
 embedded in the Go binary, so production is one process with no separate web
