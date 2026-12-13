@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"time"
 
 	redisratelimit "go.zerohttp.dev/contrib/middleware/ratelimit/redis/v2"
-	zctracer "go.zerohttp.dev/contrib/middleware/tracer/otel/v2"
+	zcotlp "go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2"
 
 	"go.zerohttp.dev/example-fullstack/internal/api"
 	"go.zerohttp.dev/example-fullstack/internal/auth"
@@ -47,16 +48,19 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 	}
 
 	if cfg.TracerEnabled {
-		tracerImpl, shutdown, err := zctracer.NewGRPCDefault(
-			ctx, cfg.TracerServiceName, cfg.TracerEndpoint, cfg.TracerInsecure,
-		)
+		tracerImpl, shutdown, err := zcotlp.NewGRPC(ctx, zcotlp.Config{
+			ServiceName: cfg.TracerServiceName,
+			Endpoint:    cfg.TracerEndpoint,
+			Insecure:    cfg.TracerInsecure,
+		})
 		if err != nil {
 			return fail(err)
 		}
 		opts.Tracer = tracerImpl
 		closers = append(closers, func() error {
-			shutdown()
-			return nil
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return shutdown(shutdownCtx)
 		})
 	}
 

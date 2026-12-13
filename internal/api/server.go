@@ -78,6 +78,9 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 			"base-uri 'self'; " +
 			"form-action 'self';",
 		ReferrerPolicy: "strict-origin-when-cross-origin",
+		// This example runs behind a TLS-terminating proxy, so trust the
+		// forwarded protocol when deciding whether to emit HSTS.
+		TrustForwardedProto: new(true),
 	}
 	// HSTS is only emitted over HTTPS (directly or via X-Forwarded-Proto), so it
 	// is safe to configure whenever secure cookies are on. Subdomains are not
@@ -85,8 +88,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 	// is served over HTTPS.
 	if cfg.SecureCookies {
 		securityHeaders.StrictTransportSecurity = securityheaders.StrictTransportSecurity{
-			MaxAge:            365 * 24 * 60 * 60,
-			ExcludeSubdomains: true,
+			MaxAge: 365 * 24 * 60 * 60,
 		}
 	}
 
@@ -339,7 +341,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 	// The SPA. Static() claims GET /, so it is registered last. Prefix matching
 	// is segment-aware in v1.5.0, so "/api/" covers "/api" and "/api/notes".
 	// Missing API and asset paths return 404 instead of the app shell.
-	app.Static(web.Dist, "dist", zh.StaticConfig{
+	app.StaticFS(web.Dist, "dist", zh.StaticConfig{
 		Fallback:    true,
 		APIPrefixes: []string{"/api/", "/assets/"},
 	})
