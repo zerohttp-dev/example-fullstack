@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  go:
+  unit:
     strategy:
       matrix:
         go-version: [ '1.27.x' ]
@@ -28,6 +28,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go-version }}
+          check-latest: true
 
       # On one OS, build the SPA so the Go tests exercise the real embedded
       # assets (including the index.html fallback) instead of the placeholder.
@@ -81,6 +82,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
+          check-latest: true
 
       - name: Run Redis integration tests
         env:
@@ -97,6 +99,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
+          check-latest: true
 
       # GitHub service containers cannot pass --replSet as a command, so run
       # MongoDB here and initiate the single-member replica set from a step.
