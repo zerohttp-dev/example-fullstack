@@ -1,5 +1,6 @@
 # zerohttp-example-fullstack
 
+[![CI](https://github.com/zerohttp-dev/example-fullstack/actions/workflows/test.yaml/badge.svg)](https://github.com/zerohttp-dev/example-fullstack/actions/workflows/test.yaml)
 [![Coverage Status](https://coveralls.io/repos/github/zerohttp-dev/example-fullstack/badge.svg?branch=master)](https://coveralls.io/github/zerohttp-dev/example-fullstack?branch=master)
 
 A full-stack starter: a [Solid](https://solidjs.com/) single-page app served by a
