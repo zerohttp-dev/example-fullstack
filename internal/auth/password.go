@@ -100,7 +100,7 @@ func VerifyPassword(password, encoded string) bool {
 
 	got := argon2.IDKey(
 		[]byte(password), salt,
-		iterations, memory, parallelism, uint32(len(want)),
+		iterations, memory, parallelism, uint32(len(want)), //nolint:gosec // len(want) is bounded to 64 above
 	)
 
 	return subtle.ConstantTimeCompare(got, want) == 1
