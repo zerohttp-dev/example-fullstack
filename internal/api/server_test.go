@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"go.zerohttp.dev/example-fullstack/internal/api"
 	"go.zerohttp.dev/example-fullstack/internal/config"
+	"go.zerohttp.dev/example-fullstack/internal/store"
 	web "go.zerohttp.dev/example-fullstack/web"
 )
 
@@ -631,4 +633,44 @@ func TestStaticCacheAndETag(t *testing.T) {
 	if got := w.Header().Get(httpx.HeaderCacheControl); got != httpx.CacheControlNoCache {
 		t.Fatalf("SPA shell %s = %q, want %q", httpx.HeaderCacheControl, got, httpx.CacheControlNoCache)
 	}
+}
+
+func TestPprofGeneratedPassword(t *testing.T) {
+	cfg := testConfig()
+	cfg.PprofEnabled = true
+	handler := newServer(t, cfg)
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/debug/pprof/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	w := zhtest.Serve(handler, req)
+	zhtest.AssertWith(t, w).Status(http.StatusUnauthorized)
+}
+
+func TestReadinessReportsStoreFailure(t *testing.T) {
+	handler := newServerWithOptions(t, testConfig(), api.Options{
+		DataStore: unavailableDataStore{DataStore: store.NewMemory()},
+	})
+
+	w := zhtest.Serve(handler, zhtest.NewRequest(http.MethodGet, "/readyz").Build())
+	zhtest.AssertWith(t, w).Status(http.StatusServiceUnavailable)
+}
+
+func TestReadinessReportsRedisFailure(t *testing.T) {
+	handler := newServerWithOptions(t, testConfig(), api.Options{
+		RedisPing: func(context.Context) error {
+			return errors.New("redis unavailable")
+		},
+	})
+
+	w := zhtest.Serve(handler, zhtest.NewRequest(http.MethodGet, "/readyz").Build())
+	zhtest.AssertWith(t, w).Status(http.StatusServiceUnavailable)
+}
+
+// unavailableDataStore fails readiness pings.
+type unavailableDataStore struct {
+	store.DataStore
+}
+
+func (unavailableDataStore) Ping(context.Context) error {
+	return errors.New("store unavailable")
 }

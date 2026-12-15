@@ -117,6 +117,18 @@ func TestMemoryPing(t *testing.T) {
 	}
 }
 
+func TestMemoryNotFoundLookups(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemory()
+
+	if _, err := s.UserByEmail(ctx, "missing@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UserByEmail error = %v, want ErrNotFound", err)
+	}
+	if _, err := s.NoteByID(ctx, "usr_1", "note_missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("NoteByID error = %v, want ErrNotFound", err)
+	}
+}
+
 func TestCreateUserRequiresEmail(t *testing.T) {
 	if _, err := NewMemory().CreateUser(context.Background(), User{Name: "No Email"}); err == nil {
 		t.Fatal("CreateUser accepted an empty email")

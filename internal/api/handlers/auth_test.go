@@ -121,6 +121,20 @@ func TestAuthHandlerRegisterTokenFailure(t *testing.T) {
 	}
 }
 
+func TestAuthHandlerRegisterRefreshTokenFailure(t *testing.T) {
+	h, _ := newTestAuthHandler(t)
+	h.JWT.Generator = refreshFailGenerator{}
+
+	_, err := h.Register(
+		httptest.NewRecorder(),
+		httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/auth/register", nil),
+		&models.UserRegisterRequest{Name: "Ada", Email: "ada@example.com", Password: "secret123"},
+	)
+	if err == nil {
+		t.Fatal("Register succeeded without a refresh-token generator")
+	}
+}
+
 func TestAuthHandlerHTTPRegisterValidation(t *testing.T) {
 	h, _ := newTestAuthHandler(t)
 	app := zh.New()
@@ -197,6 +211,44 @@ func TestAuthHandlerLoginStoreFailure(t *testing.T) {
 	)
 	if !errors.Is(err, boom) {
 		t.Fatalf("error = %v, want %v", err, boom)
+	}
+}
+
+func TestAuthHandlerLoginTokenFailure(t *testing.T) {
+	h, _ := newTestAuthHandler(t)
+	register := &models.UserRegisterRequest{Name: "Ada", Email: "ada@example.com", Password: "secret123"}
+	if _, err := h.Register(
+		httptest.NewRecorder(),
+		httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/auth/register", nil),
+		register,
+	); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	h.JWT.Store = nil
+	h.JWT.Generator = nil
+	_, err := h.Login(
+		httptest.NewRecorder(),
+		httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/auth/login", nil),
+		&models.UserLoginRequest{Email: "ada@example.com", Password: "secret123"},
+	)
+	if err == nil {
+		t.Fatal("Login succeeded without a token generator")
+	}
+}
+
+func TestAuthHandlerRefreshTokenFailure(t *testing.T) {
+	h, _ := newTestAuthHandler(t)
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/auth/refresh", nil)
+	token, err := jwtauth.GenerateRefreshToken(request, jwtauth.HS256Claims{jwtauth.JWTClaimSubject: "usr_1"}, h.JWT)
+	if err != nil {
+		t.Fatalf("GenerateRefreshToken: %v", err)
+	}
+	request.AddCookie(&http.Cookie{Name: jwtauth.DefaultCookieConfig().RefreshName, Value: token})
+
+	h.JWT.Generator = refreshFailGenerator{}
+	if _, err := h.Refresh(httptest.NewRecorder(), request, (*openapi.NoBody)(nil)); err == nil {
+		t.Fatal("Refresh succeeded without a refresh-token generator")
 	}
 }
 
@@ -567,4 +619,14 @@ type consumeFailStore struct {
 
 func (s consumeFailStore) Consume(context.Context, map[string]any) (bool, error) {
 	return false, s.err
+}
+
+// refreshFailGenerator fails only when minting a refresh token.
+type refreshFailGenerator struct{}
+
+func (refreshFailGenerator) Generate(_ context.Context, _ jwtauth.JWTClaims, tokenType jwtauth.TokenType, _ time.Duration) (string, error) {
+	if tokenType == jwtauth.RefreshToken {
+		return "", errors.New("refresh generation failed")
+	}
+	return "access-token", nil
 }
