@@ -302,26 +302,22 @@ func TestNoteLifecycle(t *testing.T) {
 		map[string]string{csrfHeader: c.csrf})
 	zhtest.AssertWith(t, w).Status(http.StatusCreated)
 	created := decode[struct {
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		ID string `json:"id"`
 	}](t, w)
-	if created.Data.ID == "" {
+	if created.ID == "" {
 		t.Fatal("created note has no id")
 	}
 
 	// Update.
-	w = c.do(http.MethodPatch, "/api/notes/"+created.Data.ID,
+	w = c.do(http.MethodPatch, "/api/notes/"+created.ID,
 		map[string]string{"title": "Renamed"},
 		map[string]string{csrfHeader: c.csrf})
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 	updated := decode[struct {
-		Data struct {
-			Title string `json:"title"`
-		} `json:"data"`
+		Title string `json:"title"`
 	}](t, w)
-	if updated.Data.Title != "Renamed" {
-		t.Fatalf("title = %q, want %q", updated.Data.Title, "Renamed")
+	if updated.Title != "Renamed" {
+		t.Fatalf("title = %q, want %q", updated.Title, "Renamed")
 	}
 
 	// List.
@@ -337,12 +333,12 @@ func TestNoteLifecycle(t *testing.T) {
 	}
 
 	// Delete.
-	w = c.do(http.MethodDelete, "/api/notes/"+created.Data.ID, nil,
+	w = c.do(http.MethodDelete, "/api/notes/"+created.ID, nil,
 		map[string]string{csrfHeader: c.csrf})
 	zhtest.AssertWith(t, w).Status(http.StatusNoContent)
 
 	// Gone.
-	w = c.do(http.MethodGet, "/api/notes/"+created.Data.ID, nil, nil)
+	w = c.do(http.MethodGet, "/api/notes/"+created.ID, nil, nil)
 	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
 }
 
@@ -392,15 +388,13 @@ func TestNotesAreIsolatedBetweenUsers(t *testing.T) {
 		map[string]string{csrfHeader: alice.csrf})
 	zhtest.AssertWith(t, w).Status(http.StatusCreated)
 	note := decode[struct {
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		ID string `json:"id"`
 	}](t, w)
 
 	// Alice can read her own note; Bob cannot.
-	w = alice.do(http.MethodGet, "/api/notes/"+note.Data.ID, nil, nil)
+	w = alice.do(http.MethodGet, "/api/notes/"+note.ID, nil, nil)
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	w = bob.do(http.MethodGet, "/api/notes/"+note.Data.ID, nil, nil)
+	w = bob.do(http.MethodGet, "/api/notes/"+note.ID, nil, nil)
 	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
 }
 

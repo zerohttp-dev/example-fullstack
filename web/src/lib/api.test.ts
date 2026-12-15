@@ -37,7 +37,7 @@ describe("api client", () => {
   it("sends the CSRF token on mutating requests", async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({}, { headers: { "X-CSRF-Token": "csrf-2" } }))
-      .mockResolvedValueOnce(jsonResponse({ data: { id: "1" } }))
+      .mockResolvedValueOnce(jsonResponse({ id: "1" }))
 
     await api.csrf()
     await api.createNote({ title: "Hello", content: "" })
@@ -116,11 +116,11 @@ describe("api client", () => {
         jsonResponse({ title: "Forbidden", status: 403, detail: "CSRF token is missing or invalid" }, { status: 403 }),
       )
       .mockResolvedValueOnce(jsonResponse({ token: "csrf-fresh" }, { headers: { "X-CSRF-Token": "csrf-fresh" } }))
-      .mockResolvedValueOnce(jsonResponse({ data: { id: "1" } }))
+      .mockResolvedValueOnce(jsonResponse({ id: "1" }))
 
     const result = await api.createNote({ title: "Hello", content: "" })
 
-    expect(result.data.id).toBe("1")
+    expect(result.id).toBe("1")
     const [csrfURL] = fetchMock.mock.calls[1]
     expect(csrfURL).toBe("/api/csrf")
     const [, retryInit] = fetchMock.mock.calls[2]
@@ -248,11 +248,11 @@ describe("api client", () => {
         jsonResponse({ title: "Forbidden", status: 403, detail: "CSRF token is missing or invalid" }, { status: 403 }),
       )
       .mockResolvedValueOnce(jsonResponse({ token: "csrf-b" }, { headers: { "X-CSRF-Token": "csrf-b" } }))
-      .mockResolvedValueOnce(jsonResponse({ data: { id: "1" } }))
+      .mockResolvedValueOnce(jsonResponse({ id: "1" }))
 
     const result = await api.createNote({ title: "Hello", content: "" })
 
-    expect(result.data.id).toBe("1")
+    expect(result.id).toBe("1")
     const csrfCalls = fetchMock.mock.calls.filter(([url]) => url === "/api/csrf")
     expect(csrfCalls).toHaveLength(2)
     const lastCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]

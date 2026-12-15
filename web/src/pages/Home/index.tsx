@@ -99,8 +99,8 @@ export const Home: Component = () => {
 
     setError("")
     try {
-      const res = await api.updateNote(id, { title, content: draftContent() })
-      setNotes((current) => current.map((n) => (n.id === id ? res.data : n)))
+      const updated = await api.updateNote(id, { title, content: draftContent() })
+      setNotes((current) => current.map((n) => (n.id === id ? updated : n)))
       setEditingID(null)
     } catch (err) {
       setError(messageOf(err))
@@ -200,7 +200,7 @@ export const Home: Component = () => {
                         <Show when={note.content}>
                           <p>{note.content}</p>
                         </Show>
-                        <time datetime={note.updatedAt}>{formatDate(note.updatedAt)}</time>
+                        <time datetime={note.updated_at}>{formatDate(note.updated_at)}</time>
                       </div>
                       <div class="note-actions">
                         <button type="button" onClick={() => startEdit(note)}>
