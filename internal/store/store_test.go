@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func newUser(t *testing.T, s DataStore, email string) User {
@@ -108,4 +109,90 @@ func mustCreateNote(t *testing.T, s DataStore, userID, title, content string) No
 		t.Fatalf("CreateNote(%q): %v", title, err)
 	}
 	return n
+}
+
+func TestMemoryPing(t *testing.T) {
+	if err := NewMemory().Ping(context.Background()); err != nil {
+		t.Fatalf("Ping: %v", err)
+	}
+}
+
+func TestCreateUserRequiresEmail(t *testing.T) {
+	if _, err := NewMemory().CreateUser(context.Background(), User{Name: "No Email"}); err == nil {
+		t.Fatal("CreateUser accepted an empty email")
+	}
+}
+
+func TestUserByID(t *testing.T) {
+	s := NewMemory()
+	created := newUser(t, s, "alice@example.com")
+
+	got, err := s.UserByID(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("UserByID: %v", err)
+	}
+	if got.ID != created.ID || got.Email != created.Email {
+		t.Fatalf("UserByID = %+v, want %+v", got, created)
+	}
+
+	if _, err := s.UserByID(context.Background(), "usr_missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UserByID(usr_missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateNoteFields(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemory()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+
+	u := newUser(t, s, "alice@example.com")
+	n := mustCreateNote(t, s, u.ID, "Title", "Content")
+
+	title := "New title"
+	now = now.Add(time.Minute)
+	updated, err := s.UpdateNote(ctx, u.ID, n.ID, &title, nil)
+	if err != nil {
+		t.Fatalf("UpdateNote(title): %v", err)
+	}
+	if updated.Title != title || updated.Content != "Content" {
+		t.Fatalf("UpdateNote(title) = %+v", updated)
+	}
+	if !updated.UpdatedAt.Equal(now) {
+		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, now)
+	}
+
+	content := "New content"
+	now = now.Add(time.Minute)
+	updated, err = s.UpdateNote(ctx, u.ID, n.ID, nil, &content)
+	if err != nil {
+		t.Fatalf("UpdateNote(content): %v", err)
+	}
+	if updated.Title != title || updated.Content != content {
+		t.Fatalf("UpdateNote(content) = %+v", updated)
+	}
+	if !updated.UpdatedAt.Equal(now) {
+		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, now)
+	}
+
+	if _, err := s.UpdateNote(ctx, u.ID, "note_missing", &title, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpdateNote(note_missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteNote(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemory()
+	u := newUser(t, s, "alice@example.com")
+	n := mustCreateNote(t, s, u.ID, "Gone", "")
+
+	if err := s.DeleteNote(ctx, u.ID, n.ID); err != nil {
+		t.Fatalf("DeleteNote: %v", err)
+	}
+	if _, err := s.NoteByID(ctx, u.ID, n.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("NoteByID after delete error = %v, want ErrNotFound", err)
+	}
+	if err := s.DeleteNote(ctx, u.ID, n.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second DeleteNote error = %v, want ErrNotFound", err)
+	}
 }

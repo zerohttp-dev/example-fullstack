@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -243,5 +245,104 @@ func TestTokenStoreConsumeIsAtomic(t *testing.T) {
 	revoked, err := s.IsRevoked(context.Background(), claims)
 	if err != nil || !revoked {
 		t.Fatalf("IsRevoked = (%v, %v), want (true, nil)", revoked, err)
+	}
+}
+
+func TestTokenStoreIsRevokedWithoutJTI(t *testing.T) {
+	s := newTestStore()
+
+	revoked, err := s.IsRevoked(context.Background(), map[string]any{
+		jwtauth.JWTClaimSubject: "usr_1",
+	})
+	if err != nil || revoked {
+		t.Fatalf("IsRevoked without jti = (%v, %v), want (false, nil)", revoked, err)
+	}
+}
+
+func TestMemoryRevocationConsume(t *testing.T) {
+	m := newMemoryRevocation()
+	ctx := context.Background()
+
+	if consumed, err := m.Consume(ctx, "", time.Minute); err != nil || consumed {
+		t.Fatalf("Consume(\"\") = (%v, %v), want (false, nil)", consumed, err)
+	}
+	if consumed, err := m.Consume(ctx, "jti", 0); err != nil || consumed {
+		t.Fatalf("Consume(ttl=0) = (%v, %v), want (false, nil)", consumed, err)
+	}
+
+	consumed, err := m.Consume(ctx, "jti", time.Minute)
+	if err != nil || !consumed {
+		t.Fatalf("Consume = (%v, %v), want (true, nil)", consumed, err)
+	}
+	consumed, err = m.Consume(ctx, "jti", time.Minute)
+	if err != nil || consumed {
+		t.Fatalf("second Consume = (%v, %v), want (false, nil)", consumed, err)
+	}
+
+	// An expired revocation can be consumed again.
+	m.mu.Lock()
+	m.revoked["jti-expired"] = time.Now().Add(-time.Minute)
+	m.mu.Unlock()
+	consumed, err = m.Consume(ctx, "jti-expired", time.Minute)
+	if err != nil || !consumed {
+		t.Fatalf("Consume(expired) = (%v, %v), want (true, nil)", consumed, err)
+	}
+
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestMemoryRevocationPrunesOnRevoke(t *testing.T) {
+	m := newMemoryRevocation()
+	now := time.Now()
+
+	m.mu.Lock()
+	for i := range pruningThreshold - 1 {
+		m.revoked[fmt.Sprintf("expired-%d", i)] = now.Add(-time.Minute)
+	}
+	m.mu.Unlock()
+
+	if err := m.Revoke(context.Background(), "fresh", time.Hour); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.revoked["fresh"]; !ok {
+		t.Fatal("pruning removed the live revocation")
+	}
+	if len(m.revoked) != 1 {
+		t.Fatalf("map size = %d, want 1 after pruning", len(m.revoked))
+	}
+}
+
+func TestExpirationFromClaims(t *testing.T) {
+	want := time.Unix(1_700_000_000, 0)
+
+	tests := map[string]struct {
+		value any
+		want  time.Time
+	}{
+		"float64":           {float64(want.Unix()), want},
+		"int64":             {want.Unix(), want},
+		"int":               {int(want.Unix()), want},
+		"json.Number int":   {json.Number("1700000000"), want},
+		"json.Number float": {json.Number("1700000000.9"), want},
+		"time.Time":         {want, want},
+		"invalid number":    {json.Number("not-a-number"), time.Time{}},
+		"string":            {"1700000000", time.Time{}},
+		"missing":           {nil, time.Time{}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := expirationFromClaims(map[string]any{
+				jwtauth.JWTClaimExpiration: tc.value,
+			})
+			if !got.Equal(tc.want) {
+				t.Fatalf("expirationFromClaims(%v) = %v, want %v", tc.value, got, tc.want)
+			}
+		})
 	}
 }

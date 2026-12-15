@@ -3,12 +3,13 @@ module go.zerohttp.dev/example-fullstack
 go 1.27.0
 
 require (
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/redis/go-redis/v9 v9.24.1
 	go.mongodb.org/mongo-driver/v2 v2.11.0
 	go.zerohttp.dev/config/v2 v2.0.0-rc.3
 	go.zerohttp.dev/contrib/middleware/ratelimit/redis/v2 v2.0.0-rc.5
-	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.5
-	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.4
+	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.6
+	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.6
 	golang.org/x/crypto v0.61.0
 )
 
@@ -32,6 +33,7 @@ require (
 	github.com/xdg-go/scram v1.4.1 // indirect
 	github.com/xdg-go/stringprep v1.0.5 // indirect
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
+	github.com/yuin/gopher-lua v1.1.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0 // indirect
