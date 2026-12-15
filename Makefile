@@ -1,4 +1,4 @@
-.PHONY: check-pre-commit compose-down compose-up dev workspace audit build build-web cover cover-html docker-build docker-run fmt lint run test tidy update-deps web-dev web-install
+.PHONY: bench check-pre-commit compose-down compose-up dev workspace audit build build-web cover cover-html docker-build docker-run fmt lint run test tidy update-deps web-dev web-install
 
 .DEFAULT: help
 help:
@@ -32,6 +32,8 @@ help:
 	@echo "	run the Go server (builds the SPA first if needed)"
 	@echo "make test"
 	@echo "	run all tests"
+	@echo "make bench"
+	@echo "	run all benchmarks"
 	@echo "make tidy"
 	@echo "	clean and tidy dependencies"
 	@echo "make update-deps"
@@ -130,6 +132,9 @@ run: build-web workspace
 test: workspace
 	$(GOTESTSUM) $(TESTFLAGS)
 	cd web && npm run test -- --run
+
+bench: workspace
+	go test -bench=. -benchmem -run=^$$ $(GO_PKGS)
 
 tidy:
 	go mod tidy -v
