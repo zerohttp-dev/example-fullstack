@@ -346,6 +346,26 @@ func TestNoteLifecycle(t *testing.T) {
 	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
 }
 
+func TestNoteErrors(t *testing.T) {
+	c := newClient(t)
+	c.bootstrapCSRF()
+	c.login("demo@example.com", "password123")
+
+	// An update must provide at least one field.
+	w := c.do(http.MethodPatch, "/api/notes/note_missing", map[string]string{},
+		map[string]string{csrfHeader: c.csrf})
+	zhtest.AssertWith(t, w).Status(http.StatusBadRequest)
+
+	// Missing notes report 404 for both mutation endpoints.
+	w = c.do(http.MethodPatch, "/api/notes/note_missing", map[string]string{"title": "x"},
+		map[string]string{csrfHeader: c.csrf})
+	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
+
+	w = c.do(http.MethodDelete, "/api/notes/note_missing", nil,
+		map[string]string{csrfHeader: c.csrf})
+	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
+}
+
 func TestNotesAreIsolatedBetweenUsers(t *testing.T) {
 	// Both clients share one server, so this exercises the handler's owner
 	// scoping instead of two separate stores.
