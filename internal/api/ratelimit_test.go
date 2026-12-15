@@ -1,13 +1,14 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestRateLimitKey(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/auth/login", nil)
 	req.RemoteAddr = "192.0.2.1:1234"
 
 	if got := rateLimitKey(false)(req); got != "192.0.2.1" {

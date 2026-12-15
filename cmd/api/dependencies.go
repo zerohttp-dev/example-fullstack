@@ -24,7 +24,7 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 	var closers []func() error
 
 	closeAll := func() error {
-		var errs []error
+		errs := make([]error, 0, len(closers))
 		for _, close := range closers {
 			errs = append(errs, close())
 		}

@@ -163,14 +163,14 @@ func TestPprofRequiresAuthWhenEnabled(t *testing.T) {
 	handler := newServer(t, cfg)
 
 	// pprof only accepts loopback clients by default; emulate one.
-	unauthorized := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	unauthorized := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/debug/pprof/", nil)
 	unauthorized.RemoteAddr = "127.0.0.1:1234"
 	w := zhtest.Serve(handler, unauthorized)
 	zhtest.AssertWith(t, w).Status(http.StatusUnauthorized)
 
 	// Correct credentials reach the profile index.
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("pprof:secret"))
-	authorized := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	authorized := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/debug/pprof/", nil)
 	authorized.RemoteAddr = "127.0.0.1:1234"
 	authorized.Header.Set("Authorization", auth)
 	w = zhtest.Serve(handler, authorized)
@@ -183,7 +183,7 @@ func TestCompressionCanBeDisabled(t *testing.T) {
 	paths := []string{"/", "/api/openapi.json", "/api/does-not-exist"}
 
 	for _, path := range paths {
-		enabled := httptest.NewRequest(http.MethodGet, path, nil)
+		enabled := httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
 		enabled.Header.Set("Accept-Encoding", "gzip")
 		w := zhtest.Serve(newServer(t, testConfig()), enabled)
 		if got := w.Header().Get("Content-Encoding"); got != "gzip" {
@@ -192,7 +192,7 @@ func TestCompressionCanBeDisabled(t *testing.T) {
 
 		cfg := testConfig()
 		cfg.CompressEnabled = false
-		disabled := httptest.NewRequest(http.MethodGet, path, nil)
+		disabled := httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
 		disabled.Header.Set("Accept-Encoding", "gzip")
 		w = zhtest.Serve(newServer(t, cfg), disabled)
 		if got := w.Header().Get("Content-Encoding"); got != "" {
