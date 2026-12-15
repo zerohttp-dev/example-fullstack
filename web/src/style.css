@@ -44,8 +44,9 @@ body {
   margin: 0;
 }
 
-/* Link color inside page content. Header links are styled below. */
-main a {
+/* Link color inside page content. Header links are styled below, and button
+   links keep the foreground color set by the base button rule. */
+main a:not(.button) {
   color: var(--accent);
 }
 
