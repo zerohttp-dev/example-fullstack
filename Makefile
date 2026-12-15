@@ -37,7 +37,7 @@ help:
 	@echo "make update-deps"
 	@echo "	update dependencies"
 	@echo "make web-install"
-	@echo "	install SPA dependencies"
+	@echo "	reinstall SPA dependencies (web targets install them when missing)"
 	@echo "make web-dev"
 	@echo "	run the Vite dev server (proxies /api to the Go server)"
 
@@ -55,6 +55,10 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 # excluding web/node_modules is what matters.
 FMT_PATHS := ./cmd ./internal ./web/embed.go
 
+# npm ci writes this hidden lockfile. Using it as a stamp installs SPA
+# dependencies only when node_modules is missing or package files changed.
+WEB_STAMP := web/node_modules/.package-lock.json
+
 check-pre-commit:
 ifeq (, $(shell which pre-commit))
 	$(error "pre-commit not in $(PATH), pre-commit (https://pre-commit.com) is required")
@@ -67,13 +71,16 @@ audit:
 	go mod verify
 	$(GOVULNCHECK) $(GO_PKGS)
 
+$(WEB_STAMP): web/package.json web/package-lock.json
+	cd web && npm ci
+
 web-install:
 	cd web && npm ci
 
-build-web:
+build-web: $(WEB_STAMP)
 	cd web && npm run build
 
-web-dev:
+web-dev: $(WEB_STAMP)
 	cd web && npm run dev
 
 # The Go build embeds web/dist, so build the SPA first.
@@ -87,18 +94,18 @@ cover-html:
 	$(GOTESTSUM) $(TESTFLAGS) $(COVERFLAGS) -coverprofile=coverage.out
 	go tool cover -html=coverage.out
 
-fmt:
+fmt: $(WEB_STAMP)
 	$(GOFUMPT) $(FMT_PATHS)
 	cd web && npm run lint:fix
 
-lint:
+lint: $(WEB_STAMP)
 	$(GOLANGCI_LINT) run $(GO_PKGS)
 	cd web && npm run lint
 
 run: build-web
 	go run ./cmd/api
 
-test:
+test: $(WEB_STAMP)
 	$(GOTESTSUM) $(TESTFLAGS)
 	cd web && npm run test -- --run
 
@@ -108,7 +115,7 @@ bench:
 tidy:
 	go mod tidy -v
 
-update-deps: tidy
+update-deps: tidy $(WEB_STAMP)
 	go get -u $(GO_PKGS)
 	cd web && npm update
 
