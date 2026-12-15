@@ -1,16 +1,10 @@
-package api
+package handlers
 
 import (
-	"net/http"
 	"reflect"
 
 	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 )
-
-// userIDFromRequest returns the subject claim set by the JWT middleware.
-func userIDFromRequest(r *http.Request) string {
-	return jwtauth.GetClaims(r).Subject()
-}
 
 // claimsAsMap converts claims returned by a Store.Validate implementation to
 // map[string]any.

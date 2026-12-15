@@ -19,7 +19,7 @@ export interface User {
   id: string
   name: string
   email: string
-  createdAt: string
+  created_at: string
 }
 
 /** A note owned by the signed-in user. */
@@ -27,8 +27,8 @@ export interface Note {
   id: string
   title: string
   content: string
-  createdAt: string
-  updatedAt: string
+  created_at: string
+  updated_at: string
 }
 
 /** The RFC 9457 Problem Details body returned for errors. */
@@ -301,11 +301,11 @@ export const api = {
     return fetchCSRFToken()
   },
 
-  register(input: { name: string; email: string; password: string }): Promise<{ data: User }> {
+  register(input: { name: string; email: string; password: string }): Promise<User> {
     return request("POST", "/api/auth/register", input)
   },
 
-  login(input: { email: string; password: string }): Promise<{ data: User }> {
+  login(input: { email: string; password: string }): Promise<User> {
     return request("POST", "/api/auth/login", input)
   },
 
@@ -313,7 +313,7 @@ export const api = {
     return request("POST", "/api/auth/logout")
   },
 
-  me(): Promise<{ data: User }> {
+  me(): Promise<User> {
     return request("GET", "/api/me")
   },
 
@@ -322,11 +322,11 @@ export const api = {
     return request("GET", `/api/notes${qs}`)
   },
 
-  createNote(input: { title: string; content: string }): Promise<{ data: Note }> {
+  createNote(input: { title: string; content: string }): Promise<Note> {
     return request("POST", "/api/notes", input)
   },
 
-  updateNote(id: string, input: { title?: string; content?: string }): Promise<{ data: Note }> {
+  updateNote(id: string, input: { title?: string; content?: string }): Promise<Note> {
     return request("PATCH", `/api/notes/${encodeURIComponent(id)}`, input)
   },
 

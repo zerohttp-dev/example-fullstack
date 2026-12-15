@@ -5,9 +5,6 @@ import (
 	"strings"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"go.zerohttp.dev/zerohttp/v2/middleware/csrf"
-	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
-	"go.zerohttp.dev/zerohttp/v2/openapi"
 )
 
 // cacheImmutable is the Cache-Control value for Vite's content-hashed assets.
@@ -16,30 +13,6 @@ const cacheImmutable = httpx.CacheControlPublic + ", " +
 
 // csrfHeader is the response header that mirrors the current CSRF token.
 const csrfHeader = httpx.HeaderXCSRFToken
-
-// rateLimitKey returns the key used for credential-endpoint rate limiting.
-// With trustProxy, the first X-Forwarded-For address is used so clients behind
-// a reverse proxy get distinct buckets. Only enable that when the proxy
-// overwrites the header; otherwise clients can spoof it to evade the limit.
-func rateLimitKey(trustProxy bool) ratelimit.KeyExtractor {
-	fallback := ratelimit.IPKeyExtractor()
-	if !trustProxy {
-		return fallback
-	}
-
-	return func(r *http.Request) string {
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			first := forwarded
-			if i := strings.IndexByte(first, ','); i >= 0 {
-				first = first[:i]
-			}
-			if ip := strings.TrimSpace(first); ip != "" {
-				return ip
-			}
-		}
-		return fallback(r)
-	}
-}
 
 // csrfUnlessBearer bypasses CSRF validation for requests carrying a Bearer
 // token. Those requests are not cookie-authenticated, and a cross-site HTML
@@ -63,11 +36,4 @@ func csrfUnlessBearer(protect func(http.Handler) http.Handler) func(http.Handler
 			protected.ServeHTTP(w, r)
 		})
 	}
-}
-
-// csrfToken returns the current CSRF token so the SPA can bootstrap before its
-// first mutating request. The CSRF middleware has already stored the token in
-// the request context.
-func csrfToken(w http.ResponseWriter, r *http.Request, _ *openapi.NoBody) (*CSRFTokenResponse, error) {
-	return &CSRFTokenResponse{Token: csrf.Get(r)}, nil
 }

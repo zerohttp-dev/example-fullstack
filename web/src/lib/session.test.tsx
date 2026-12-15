@@ -40,7 +40,7 @@ describe("SessionProvider", () => {
     fetchMock
       // Startup: CSRF bootstrap and /api/me.
       .mockResolvedValueOnce(jsonResponse({ token: "csrf-1" }, { headers: { "X-CSRF-Token": "csrf-1" } }))
-      .mockResolvedValueOnce(jsonResponse({ data: { id: "1", name: "Demo User" } }))
+      .mockResolvedValueOnce(jsonResponse({ id: "1", name: "Demo User" }))
       // The request discovers the session is gone and the refresh also fails.
       .mockResolvedValueOnce(jsonResponse({ title: "Unauthorized", status: 401 }, { status: 401 }))
       .mockResolvedValueOnce(jsonResponse({ title: "Unauthorized", status: 401 }, { status: 401 }))

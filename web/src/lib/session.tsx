@@ -41,7 +41,7 @@ export const SessionProvider: ParentComponent = (props) => {
   api
     .csrf()
     .then(() => api.me())
-    .then((res) => setUser(res.data))
+    .then((user) => setUser(user))
     .catch((err) => {
       // 401 is the expected signed-out state. Anything else (the API being
       // down, for example) is worth surfacing to the user.
@@ -58,14 +58,14 @@ export const SessionProvider: ParentComponent = (props) => {
     loading,
     error,
     async login(email, password) {
-      const res = await api.login({ email, password })
+      const user = await api.login({ email, password })
       setError("")
-      setUser(res.data)
+      setUser(user)
     },
     async register(name, email, password) {
-      const res = await api.register({ name, email, password })
+      const user = await api.register({ name, email, password })
       setError("")
-      setUser(res.data)
+      setUser(user)
     },
     async logout() {
       await api.logout()

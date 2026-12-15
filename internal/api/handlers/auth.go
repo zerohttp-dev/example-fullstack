@@ -1,4 +1,4 @@
-package api
+package handlers
 
 import (
 	"errors"
@@ -12,6 +12,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/openapi"
 
 	"go.zerohttp.dev/example-fullstack/internal/auth"
+	"go.zerohttp.dev/example-fullstack/internal/models"
 	"go.zerohttp.dev/example-fullstack/internal/store"
 )
 
@@ -27,7 +28,7 @@ type AuthHandler struct {
 }
 
 // Register creates a user and signs them in.
-func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request, req *RegisterRequest) (*DataResponse[User], error) {
+func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request, req *models.UserRegisterRequest) (*models.UserResponse, error) {
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		return nil, err
@@ -49,13 +50,14 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request, req *Regi
 	if err != nil {
 		return nil, err
 	}
-	SetAuthCookies(w, tokens, h.JWT)
+	setAuthCookies(w, tokens, h.JWT)
 
-	return &DataResponse[User]{Data: toUser(u)}, nil
+	resp := models.UserFromStore(u).Response()
+	return &resp, nil
 }
 
 // Login verifies credentials and signs the user in.
-func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request, req *LoginRequest) (*DataResponse[User], error) {
+func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request, req *models.UserLoginRequest) (*models.UserResponse, error) {
 	u, err := h.Store.UserByEmail(r.Context(), req.Email)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -74,9 +76,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request, req *LoginRe
 	if err != nil {
 		return nil, err
 	}
-	SetAuthCookies(w, tokens, h.JWT)
+	setAuthCookies(w, tokens, h.JWT)
 
-	return &DataResponse[User]{Data: toUser(u)}, nil
+	resp := models.UserFromStore(u).Response()
+	return &resp, nil
 }
 
 // Logout revokes the refresh token and clears the auth cookies.
@@ -98,7 +101,7 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request, _ *openapi.
 		}
 	}
 
-	ClearAuthCookies(w, h.JWT)
+	clearAuthCookies(w, h.JWT)
 	return &openapi.NoContent{}, nil
 }
 
@@ -144,27 +147,22 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request, _ *openapi
 	if err != nil {
 		return nil, err
 	}
-	SetAuthCookies(w, tokens, h.JWT)
+	setAuthCookies(w, tokens, h.JWT)
 
 	return &openapi.NoContent{}, nil
 }
 
 // Me returns the authenticated user.
-func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request, _ *openapi.NoBody) (*DataResponse[User], error) {
-	u, err := h.Store.UserByID(r.Context(), userIDFromRequest(r))
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request, _ *openapi.NoBody) (*models.UserResponse, error) {
+	u, err := h.Store.UserByID(r.Context(), auth.UserIDFromRequest(r))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, zh.NewProblemDetail(http.StatusUnauthorized, "Authentication required.")
 		}
 		return nil, err
 	}
-	return &DataResponse[User]{Data: toUser(u)}, nil
-}
-
-// Tokens holds a freshly issued token pair.
-type Tokens struct {
-	AccessToken  string
-	RefreshToken string
+	resp := models.UserFromStore(u).Response()
+	return &resp, nil
 }
 
 // issueTokens mints an access/refresh pair for userID.
@@ -172,7 +170,7 @@ type Tokens struct {
 // Both tokens deliberately share one jti: jwtauth checks revocation by jti,
 // so revoking the refresh token at logout also revokes the access token issued
 // alongside it. See TestLogoutRevokesTokensServerSide.
-func (h *AuthHandler) issueTokens(r *http.Request, userID string) (Tokens, error) {
+func (h *AuthHandler) issueTokens(r *http.Request, userID string) (tokenPair, error) {
 	claims := jwtauth.HS256Claims{
 		jwtauth.JWTClaimSubject: userID,
 		jwtauth.JWTClaimJWTID:   fmt.Sprintf("%s-%d", userID, time.Now().UnixNano()),
@@ -180,24 +178,15 @@ func (h *AuthHandler) issueTokens(r *http.Request, userID string) (Tokens, error
 
 	access, err := jwtauth.GenerateAccessToken(r, claims, h.JWT)
 	if err != nil {
-		return Tokens{}, fmt.Errorf("generate access token: %w", err)
+		return tokenPair{}, fmt.Errorf("generate access token: %w", err)
 	}
 
 	refresh, err := jwtauth.GenerateRefreshToken(r, claims, h.JWT)
 	if err != nil {
-		return Tokens{}, fmt.Errorf("generate refresh token: %w", err)
+		return tokenPair{}, fmt.Errorf("generate refresh token: %w", err)
 	}
 
-	return Tokens{AccessToken: access, RefreshToken: refresh}, nil
-}
-
-func toUser(u store.User) User {
-	return User{
-		ID:        u.ID,
-		Name:      u.Name,
-		Email:     u.Email,
-		CreatedAt: u.CreatedAt,
-	}
+	return tokenPair{AccessToken: access, RefreshToken: refresh}, nil
 }
 
 // invalidCredentials is the single response for every login failure.
@@ -221,10 +210,10 @@ func (h *AuthHandler) RegisterRoutes(api zh.Router) {
 		Rate:         h.RateLimit,
 		Window:       h.RateWindow,
 		Store:        h.RateLimitStore,
-		KeyExtractor: rateLimitKey(h.TrustProxyHeaders),
+		KeyExtractor: RateLimitKey(h.TrustProxyHeaders),
 	})
 
-	api.POST("/api/auth/register", openapi.Handler[RegisterRequest, DataResponse[User]](
+	api.POST("/api/auth/register", openapi.Handler[models.UserRegisterRequest, models.UserResponse](
 		openapi.Endpoint{
 			OperationID: "register",
 			Summary:     "Create an account",
@@ -236,7 +225,7 @@ func (h *AuthHandler) RegisterRoutes(api zh.Router) {
 		h.Register,
 	), authLimiter)
 
-	api.POST("/api/auth/login", openapi.Handler[LoginRequest, DataResponse[User]](
+	api.POST("/api/auth/login", openapi.Handler[models.UserLoginRequest, models.UserResponse](
 		openapi.Endpoint{
 			OperationID: "login",
 			Summary:     "Sign in",
@@ -272,7 +261,7 @@ func (h *AuthHandler) RegisterRoutes(api zh.Router) {
 		h.Logout,
 	))
 
-	api.GET("/api/me", openapi.Handler[openapi.NoBody, DataResponse[User]](
+	api.GET("/api/me", openapi.Handler[openapi.NoBody, models.UserResponse](
 		openapi.Endpoint{
 			OperationID: "me",
 			Summary:     "Get the signed-in user",

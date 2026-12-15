@@ -13,7 +13,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/compress"
-	"go.zerohttp.dev/zerohttp/v2/middleware/csrf"
+	csrfmw "go.zerohttp.dev/zerohttp/v2/middleware/csrf"
 	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 	"go.zerohttp.dev/zerohttp/v2/middleware/nocache"
 	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
@@ -23,8 +23,10 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/pprof"
 	"go.zerohttp.dev/zerohttp/v2/trace"
 
+	"go.zerohttp.dev/example-fullstack/internal/api/handlers"
 	"go.zerohttp.dev/example-fullstack/internal/auth"
 	"go.zerohttp.dev/example-fullstack/internal/config"
+	"go.zerohttp.dev/example-fullstack/internal/models"
 	"go.zerohttp.dev/example-fullstack/internal/store"
 	web "go.zerohttp.dev/example-fullstack/web"
 )
@@ -157,7 +159,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 			Rate:          publicRate,
 			Window:        publicWindow,
 			Store:         opts.PublicRateLimitStore,
-			KeyExtractor:  rateLimitKey(cfg.TrustProxyHeaders),
+			KeyExtractor:  handlers.RateLimitKey(cfg.TrustProxyHeaders),
 			IncludedPaths: []string{"/api/"},
 		}))
 	}
@@ -168,7 +170,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 	// set the Authorization header. The token cookie is set by GET /api/csrf,
 	// which the SPA calls on startup. TokenResponseHeader mirrors the current
 	// token, including on rejections, so the SPA can resynchronize.
-	app.Use(csrfUnlessBearer(csrf.New(csrf.Config{
+	app.Use(csrfUnlessBearer(csrfmw.New(csrfmw.Config{
 		HMACKey:             cfg.CSRFKey,
 		CookieSecure:        new(cfg.SecureCookies),
 		TokenResponseHeader: csrfHeader,
@@ -225,7 +227,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 		authWindow = config.DefaultRateWindow
 	}
 
-	authHandler := &AuthHandler{
+	authHandler := &handlers.AuthHandler{
 		Store:             data,
 		TokenStore:        tokenStore,
 		JWT:               jwtCfg,
@@ -234,7 +236,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 		RateWindow:        authWindow,
 		TrustProxyHeaders: cfg.TrustProxyHeaders,
 	}
-	notesHandler := &NotesHandler{Store: data}
+	notesHandler := &handlers.NotesHandler{Store: data}
 
 	// All authenticated routes live in one group so the JWT middleware is
 	// scoped to them (Static below stays public) and OpenAPI can infer which
@@ -248,14 +250,14 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 
 	// Public API endpoints. Registered outside the group so they carry no JWT
 	// middleware; CSRF still applies (as a safe method for the CSRF endpoint).
-	app.GET("/api/csrf", openapi.Handler[openapi.NoBody, CSRFTokenResponse](
+	app.GET("/api/csrf", openapi.Handler[openapi.NoBody, models.TokenResponse](
 		openapi.Endpoint{
 			OperationID: "csrfToken",
 			Summary:     "Get a CSRF token",
 			Tags:        []string{"auth"},
 			Security:    []string{},
 		},
-		csrfToken,
+		handlers.CSRFToken,
 	))
 
 	// Kubernetes-style probes. Readiness pings the data store (and Redis when
@@ -302,7 +304,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 		}
 	}
 
-	doc, err := openapi.Collect(app, openapi.Config{
+	_, err := openapi.Collect(app, openapi.Config{
 		Info: openapi.Info{
 			Title: config.AppName,
 			Description: "A full-stack starter with a Solid SPA and a zerohttp JSON API. " +
@@ -332,11 +334,11 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 			openapi.HTTPBearer("bearerAuth", jwtMW).
 				WithPathFilter(jwtCfg.AppliesTo),
 		},
+		ServeDocument: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("collect openapi: %w", err)
 	}
-	app.GET("/api/openapi.json", doc.Handler())
 
 	// The SPA. Static() claims GET /, so it is registered last. Prefix matching
 	// is segment-aware in v1.5.0, so "/api/" covers "/api" and "/api/notes".
