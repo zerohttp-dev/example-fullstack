@@ -157,9 +157,9 @@ http://localhost:16686.
 
 Profiling is off by default. With `FULLSTACK_PPROF_ENABLED=true`, `/debug/pprof` is
 served with basic auth and only accepts loopback clients (pprof's own default
-allowlist). Set `FULLSTACK_PPROF_USERNAME` and `FULLSTACK_PPROF_PASSWORD` to control the
-credentials; otherwise a password is generated at startup and the operator is
-told how to set one.
+allowlist). Set both `FULLSTACK_PPROF_USERNAME` and `FULLSTACK_PPROF_PASSWORD` to
+control the credentials; when both are empty a password is generated at startup
+and the operator is told how to set one.
 
 ### Rate limiting
 
@@ -214,9 +214,11 @@ Problem Details. The OpenAPI document declares both schemes.
 .
 ├── cmd/api/            # main: load config, start server
 ├── internal/
-│   ├── api/            # handlers, routing, middleware wiring
+│   ├── api/            # routing and middleware wiring
+│   ├── api/handlers/   # auth and note handlers, CSRF
 │   ├── auth/           # password hashing, JWT token store
 │   ├── config/         # TOML and environment configuration
+│   ├── models/         # internal models, DTOs, and conversions
 │   └── store/          # MongoDB and in-memory data stores
 └── web/                # Solid + Vite SPA
     ├── src/
@@ -253,7 +255,7 @@ Point the dev proxy elsewhere with `API_URL=http://localhost:9000 npm run dev`.
 - Set unique 32+ byte `FULLSTACK_AUTH_JWT_SECRET` and `FULLSTACK_AUTH_CSRF_KEY`; leave `FULLSTACK_SERVER_DEV_MODE` off. Serve
   over HTTPS with `FULLSTACK_SERVER_SECURE_COOKIES=true`.
 - HSTS turns on with secure cookies and covers only the exact host. Set
-  `ExcludeSubdomains: false` in `internal/api/server.go` only when every
+  `IncludeSubdomains: true` in `internal/api/server.go` only when every
   subdomain is HTTPS.
 - Set `FULLSTACK_MONGO_URL` to persist users and notes. The handlers depend on the
   `store.DataStore` interface, so a different database only needs a new

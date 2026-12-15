@@ -177,6 +177,30 @@ func TestPprofRequiresAuthWhenEnabled(t *testing.T) {
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 }
 
+func TestNewRejectsIncompletePprofCredentials(t *testing.T) {
+	tests := []struct {
+		name     string
+		username string
+		password string
+	}{
+		{name: "username only", username: "pprof"},
+		{name: "password only", password: "secret"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.PprofEnabled = true
+			cfg.PprofUsername = tc.username
+			cfg.PprofPassword = tc.password
+
+			if _, err := api.New(cfg); err == nil {
+				t.Fatal("api.New accepted incomplete pprof credentials")
+			}
+		})
+	}
+}
+
 func TestCompressionCanBeDisabled(t *testing.T) {
 	// The SPA shell is HTML, and the API responses use +json suffixes; both
 	// must be compressed now that nocache no longer sets no-transform.
