@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
@@ -271,153 +269,6 @@ func TestRefreshRotatesSession(t *testing.T) {
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 }
 
-func TestRefreshRejectsReusedToken(t *testing.T) {
-	c := newClient(t)
-	c.bootstrapCSRF()
-	c.login("demo@example.com", "password123")
-
-	oldRefresh, ok := c.refreshCookie()
-	if !ok {
-		t.Fatal("login did not set a refresh cookie")
-	}
-
-	w := c.do(http.MethodPost, "/api/auth/refresh", nil, map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusNoContent)
-
-	// Replaying the rotated token must fail. Use the same client so the
-	// revocation recorded by the first refresh is visible.
-	c.extraCookies["refresh_token"] = oldRefresh
-	w = c.do(http.MethodPost, "/api/auth/refresh", nil, map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusUnauthorized)
-}
-
-func TestNoteLifecycle(t *testing.T) {
-	c := newClient(t)
-	c.bootstrapCSRF()
-	c.login("demo@example.com", "password123")
-
-	// Create.
-	w := c.do(http.MethodPost, "/api/notes",
-		map[string]string{"title": "First", "content": "Hello"},
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusCreated)
-	created := decode[struct {
-		ID string `json:"id"`
-	}](t, w)
-	if created.ID == "" {
-		t.Fatal("created note has no id")
-	}
-
-	// Update.
-	w = c.do(http.MethodPatch, "/api/notes/"+created.ID,
-		map[string]string{"title": "Renamed"},
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	updated := decode[struct {
-		Title string `json:"title"`
-	}](t, w)
-	if updated.Title != "Renamed" {
-		t.Fatalf("title = %q, want %q", updated.Title, "Renamed")
-	}
-
-	// List.
-	w = c.do(http.MethodGet, "/api/notes", nil, nil)
-	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	list := decode[struct {
-		Notes []struct {
-			ID string `json:"id"`
-		} `json:"notes"`
-	}](t, w)
-	if len(list.Notes) != 1 {
-		t.Fatalf("expected 1 note, got %d", len(list.Notes))
-	}
-
-	// Delete.
-	w = c.do(http.MethodDelete, "/api/notes/"+created.ID, nil,
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusNoContent)
-
-	// Gone.
-	w = c.do(http.MethodGet, "/api/notes/"+created.ID, nil, nil)
-	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
-}
-
-func TestNoteErrors(t *testing.T) {
-	c := newClient(t)
-	c.bootstrapCSRF()
-	c.login("demo@example.com", "password123")
-
-	// An update must provide at least one field.
-	w := c.do(http.MethodPatch, "/api/notes/note_missing", map[string]string{},
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusBadRequest)
-
-	// Missing notes report 404 for both mutation endpoints.
-	w = c.do(http.MethodPatch, "/api/notes/note_missing", map[string]string{"title": "x"},
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
-
-	w = c.do(http.MethodDelete, "/api/notes/note_missing", nil,
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
-}
-
-func TestNotesAreIsolatedBetweenUsers(t *testing.T) {
-	// Both clients share one server, so this exercises the handler's owner
-	// scoping instead of two separate stores.
-	handler := newServer(t, testConfig())
-
-	alice := newClientWithHandler(t, handler)
-	alice.bootstrapCSRF()
-	alice.do(http.MethodPost, "/api/auth/register", map[string]string{
-		"name": "Alice", "email": "alice@example.com", "password": "password123",
-	}, map[string]string{csrfHeader: alice.csrf})
-	if _, ok := alice.accessCookie(); !ok {
-		t.Fatal("alice did not receive a session")
-	}
-
-	bob := newClientWithHandler(t, handler)
-	bob.bootstrapCSRF()
-	w := bob.do(http.MethodPost, "/api/auth/register", map[string]string{
-		"name": "Bob", "email": "bob@example.com", "password": "password123",
-	}, map[string]string{csrfHeader: bob.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusCreated)
-
-	w = alice.do(http.MethodPost, "/api/notes",
-		map[string]string{"title": "Alice's secret"},
-		map[string]string{csrfHeader: alice.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusCreated)
-	note := decode[struct {
-		ID string `json:"id"`
-	}](t, w)
-
-	// Alice can read her own note; Bob cannot.
-	w = alice.do(http.MethodGet, "/api/notes/"+note.ID, nil, nil)
-	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	w = bob.do(http.MethodGet, "/api/notes/"+note.ID, nil, nil)
-	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
-}
-
-func TestRegisterValidationError(t *testing.T) {
-	c := newClient(t)
-	c.bootstrapCSRF()
-
-	w := c.do(http.MethodPost, "/api/auth/register",
-		map[string]string{"name": "A", "email": "not-an-email", "password": "short"},
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusUnprocessableEntity).IsProblemDetail()
-}
-
-func TestLoginRejectsBadCredentials(t *testing.T) {
-	c := newClient(t)
-	c.bootstrapCSRF()
-
-	w := c.do(http.MethodPost, "/api/auth/login",
-		map[string]string{"email": "demo@example.com", "password": "wrong"},
-		map[string]string{csrfHeader: c.csrf})
-	zhtest.AssertWith(t, w).Status(http.StatusUnauthorized)
-}
-
 func TestLogoutEndsSession(t *testing.T) {
 	c := newClient(t)
 	c.bootstrapCSRF()
@@ -579,15 +430,6 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 }
 
-func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
-	t.Helper()
-	var v T
-	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
-		t.Fatalf("decode response %q: %v", w.Body.String(), err)
-	}
-	return v
-}
-
 func TestAuthCookieAttributes(t *testing.T) {
 	c := newClient(t)
 	c.bootstrapCSRF()
@@ -630,18 +472,6 @@ func TestBearerTokenCanWriteWithoutCSRF(t *testing.T) {
 		map[string]string{"title": "written by a Bearer client"},
 		map[string]string{"Authorization": "Bearer " + access.Value})
 	zhtest.AssertWith(t, w).Status(http.StatusCreated)
-}
-
-func TestListNotesRejectsZeroLimit(t *testing.T) {
-	c := newClient(t)
-	c.bootstrapCSRF()
-	c.login("demo@example.com", "password123")
-
-	w := c.do(http.MethodGet, "/api/notes?limit=0", nil, nil)
-	zhtest.AssertWith(t, w).Status(http.StatusUnprocessableEntity).IsProblemDetail()
-
-	w = c.do(http.MethodGet, "/api/notes?limit=1", nil, nil)
-	zhtest.AssertWith(t, w).Status(http.StatusOK)
 }
 
 func TestAPIRootDoesNotFallBackToSPA(t *testing.T) {
@@ -744,80 +574,6 @@ func TestTrustedProxyRateLimitKeys(t *testing.T) {
 	}
 	// Every request has a different trusted client address, so none is limited.
 	zhtest.AssertWith(t, w).Status(http.StatusUnprocessableEntity)
-}
-
-// failingRevocation lets tests simulate a revocation backend outage.
-type failingRevocation struct {
-	revokeErr  error
-	consumeErr error
-	revoked    map[string]bool
-}
-
-func (f *failingRevocation) Revoke(_ context.Context, jti string, _ time.Duration) error {
-	if f.revokeErr != nil {
-		return f.revokeErr
-	}
-	if f.revoked == nil {
-		f.revoked = map[string]bool{}
-	}
-	f.revoked[jti] = true
-	return nil
-}
-
-func (f *failingRevocation) IsRevoked(_ context.Context, jti string) (bool, error) {
-	return f.revoked[jti], nil
-}
-
-func (f *failingRevocation) Consume(_ context.Context, jti string, _ time.Duration) (bool, error) {
-	if f.consumeErr != nil {
-		return false, f.consumeErr
-	}
-	if f.revoked[jti] {
-		return false, nil
-	}
-	if f.revoked == nil {
-		f.revoked = map[string]bool{}
-	}
-	f.revoked[jti] = true
-	return true, nil
-}
-
-func (f *failingRevocation) Close() error { return nil }
-
-func TestLogoutKeepsCookiesWhenRevocationFails(t *testing.T) {
-	handler := newServerWithOptions(t, testConfig(), api.Options{
-		Revocation: &failingRevocation{revokeErr: errors.New("redis unavailable")},
-	})
-	c := newClientWithHandler(t, handler)
-	c.bootstrapCSRF()
-	c.login("demo@example.com", "password123")
-
-	w := c.do(http.MethodPost, "/api/auth/logout", nil, map[string]string{csrfHeader: c.csrf})
-
-	zhtest.AssertEqual(t, http.StatusInternalServerError, w.Code)
-	if _, ok := c.accessCookie(); !ok {
-		t.Error("access cookie was cleared despite failed revocation")
-	}
-	if _, ok := c.refreshCookie(); !ok {
-		t.Error("refresh cookie was cleared despite failed revocation")
-	}
-}
-
-func TestRefreshReturnsServerErrorWhenConsumeFails(t *testing.T) {
-	handler := newServerWithOptions(t, testConfig(), api.Options{
-		Revocation: &failingRevocation{consumeErr: errors.New("redis unavailable")},
-	})
-	c := newClientWithHandler(t, handler)
-	c.bootstrapCSRF()
-	c.login("demo@example.com", "password123")
-
-	w := c.do(http.MethodPost, "/api/auth/refresh", nil, map[string]string{csrfHeader: c.csrf})
-
-	// A backend failure is not a dead session. The client must not sign out.
-	zhtest.AssertEqual(t, http.StatusInternalServerError, w.Code)
-	if _, ok := c.refreshCookie(); !ok {
-		t.Error("refresh cookie was cleared after a backend failure")
-	}
 }
 
 func TestBearerExemptionRequiresCanonicalScheme(t *testing.T) {

@@ -2,12 +2,14 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 
 	"go.zerohttp.dev/example-fullstack/internal/models"
 	"go.zerohttp.dev/example-fullstack/internal/store"
@@ -282,4 +284,115 @@ func (s failingNotesStore) UpdateNote(context.Context, string, string, *string, 
 
 func (s failingNotesStore) DeleteNote(context.Context, string, string) error {
 	return s.err
+}
+
+func TestNotesHandlerHTTPLifecycle(t *testing.T) {
+	h := newNotesTestServer(store.NewMemory(), "usr_1")
+
+	w := serveJSON(t, h, http.MethodPost, "/api/notes", map[string]string{"title": "First", "content": "Hello"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", w.Code, w.Body.String())
+	}
+
+	var created models.NoteResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	if created.ID == "" || created.Title != "First" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	w = serveJSON(t, h, http.MethodPatch, "/api/notes/"+created.ID,
+		map[string]string{"title": "Renamed"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("update status = %d, body = %s", w.Code, w.Body.String())
+	}
+	var updated models.NoteResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode update: %v", err)
+	}
+	if updated.Title != "Renamed" {
+		t.Fatalf("title = %q, want Renamed", updated.Title)
+	}
+
+	w = serveJSON(t, h, http.MethodGet, "/api/notes", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status = %d", w.Code)
+	}
+	var list models.NotesListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(list.Notes) != 1 || list.Notes[0].ID != created.ID {
+		t.Fatalf("list = %+v, want the created note", list.Notes)
+	}
+
+	w = serveJSON(t, h, http.MethodDelete, "/api/notes/"+created.ID, nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d", w.Code)
+	}
+
+	w = serveJSON(t, h, http.MethodGet, "/api/notes/"+created.ID, nil)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("get after delete status = %d, want 404", w.Code)
+	}
+}
+
+func TestNotesHandlerHTTPErrors(t *testing.T) {
+	h := newNotesTestServer(store.NewMemory(), "usr_1")
+
+	if w := serveJSON(t, h, http.MethodPatch, "/api/notes/note_missing", map[string]string{}); w.Code != http.StatusBadRequest {
+		t.Errorf("empty update status = %d, want 400", w.Code)
+	}
+	if w := serveJSON(t, h, http.MethodPatch, "/api/notes/note_missing", map[string]string{"title": "x"}); w.Code != http.StatusNotFound {
+		t.Errorf("missing update status = %d, want 404", w.Code)
+	}
+	if w := serveJSON(t, h, http.MethodDelete, "/api/notes/note_missing", nil); w.Code != http.StatusNotFound {
+		t.Errorf("missing delete status = %d, want 404", w.Code)
+	}
+}
+
+func TestNotesHandlerHTTPRejectsZeroLimit(t *testing.T) {
+	h := newNotesTestServer(store.NewMemory(), "usr_1")
+
+	if w := serveJSON(t, h, http.MethodGet, "/api/notes?limit=0", nil); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("limit=0 status = %d, want 422", w.Code)
+	}
+	if w := serveJSON(t, h, http.MethodGet, "/api/notes?limit=1", nil); w.Code != http.StatusOK {
+		t.Errorf("limit=1 status = %d, want 200", w.Code)
+	}
+}
+
+func TestNotesHandlerIsolatesUsers(t *testing.T) {
+	h := &NotesHandler{Store: store.NewMemory()}
+	w := httptest.NewRecorder()
+
+	created, err := h.Create(
+		w,
+		requestWithUser(http.MethodPost, "/api/notes", "usr_alice"),
+		&models.NoteCreateRequest{Title: "Alice's secret"},
+	)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	_, err = h.Get(
+		w,
+		requestWithUser(http.MethodGet, "/api/notes/"+created.ID, "usr_bob"),
+		&models.NotePathRequest{ID: created.ID},
+	)
+	assertProblem(t, err, http.StatusNotFound)
+}
+
+func newNotesTestServer(data store.DataStore, userID string) http.Handler {
+	app := zh.New()
+	app.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := jwtauth.HS256Claims{jwtauth.JWTClaimSubject: userID}
+			ctx := context.WithValue(r.Context(), jwtauth.ClaimsContextKey, claims)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	})
+	(&NotesHandler{Store: data}).RegisterRoutes(app)
+	return app
 }

@@ -121,6 +121,19 @@ func TestAuthHandlerRegisterTokenFailure(t *testing.T) {
 	}
 }
 
+func TestAuthHandlerHTTPRegisterValidation(t *testing.T) {
+	h, _ := newTestAuthHandler(t)
+	app := zh.New()
+	h.RegisterRoutes(app)
+
+	w := serveJSON(t, app, http.MethodPost, "/api/auth/register", map[string]string{
+		"name": "A", "email": "not-an-email", "password": "short",
+	})
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+}
+
 func TestAuthHandlerLogin(t *testing.T) {
 	h, _ := newTestAuthHandler(t)
 	register := &models.UserRegisterRequest{Name: "Ada", Email: "ada@example.com", Password: "secret123"}
@@ -317,9 +330,13 @@ func TestAuthHandlerLogoutRevocationFailure(t *testing.T) {
 	}
 	request.AddCookie(&http.Cookie{Name: jwtauth.DefaultCookieConfig().RefreshName, Value: token})
 
-	_, err = h.Logout(httptest.NewRecorder(), request, (*openapi.NoBody)(nil))
+	w := httptest.NewRecorder()
+	_, err = h.Logout(w, request, (*openapi.NoBody)(nil))
 	if !errors.Is(err, boom) {
 		t.Fatalf("error = %v, want %v", err, boom)
+	}
+	if len(w.Result().Cookies()) != 0 {
+		t.Errorf("Logout set cookies despite the revocation failure: %v", w.Result().Cookies())
 	}
 }
 
@@ -403,9 +420,13 @@ func TestAuthHandlerRefreshConsumeFailure(t *testing.T) {
 	}
 	request.AddCookie(&http.Cookie{Name: jwtauth.DefaultCookieConfig().RefreshName, Value: token})
 
-	_, err = h.Refresh(httptest.NewRecorder(), request, (*openapi.NoBody)(nil))
+	w := httptest.NewRecorder()
+	_, err = h.Refresh(w, request, (*openapi.NoBody)(nil))
 	if !errors.Is(err, boom) {
 		t.Fatalf("error = %v, want %v", err, boom)
+	}
+	if len(w.Result().Cookies()) != 0 {
+		t.Errorf("Refresh set cookies despite the consume failure: %v", w.Result().Cookies())
 	}
 }
 
