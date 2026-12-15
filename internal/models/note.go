@@ -8,11 +8,11 @@ import (
 
 // Note is the internal representation of a note.
 type Note struct {
-	ID        string
-	Title     string
-	Content   string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // NoteResponse is the JSON response body for a note owned by the authenticated
@@ -71,11 +71,5 @@ func NoteFromStore(n store.Note) Note {
 
 // Response converts the model to its JSON response body.
 func (n Note) Response() NoteResponse {
-	return NoteResponse{
-		ID:        n.ID,
-		Title:     n.Title,
-		Content:   n.Content,
-		CreatedAt: n.CreatedAt,
-		UpdatedAt: n.UpdatedAt,
-	}
+	return NoteResponse(n)
 }

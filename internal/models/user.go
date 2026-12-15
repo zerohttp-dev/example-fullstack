@@ -8,10 +8,10 @@ import (
 
 // User is the internal representation of a user.
 type User struct {
-	ID        string
-	Name      string
-	Email     string
-	CreatedAt time.Time
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // UserResponse is the JSON response body for a user. It never includes the
@@ -48,10 +48,5 @@ func UserFromStore(u store.User) User {
 
 // Response converts the model to its JSON response body.
 func (u User) Response() UserResponse {
-	return UserResponse{
-		ID:        u.ID,
-		Name:      u.Name,
-		Email:     u.Email,
-		CreatedAt: u.CreatedAt,
-	}
+	return UserResponse(u)
 }
