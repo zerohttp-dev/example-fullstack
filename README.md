@@ -52,8 +52,7 @@ Compose v2.
 ## Quick start
 
 ```bash
-make web-install   # once
-make run           # API on :8080
+make run           # installs SPA deps on first run, API on :8080
 make web-dev       # SPA on :5173, proxies /api
 ```
 
@@ -229,13 +228,14 @@ Problem Details. The OpenAPI document declares both schemes.
 `web/embed.go` embeds `web/dist`. The directory contains only a committed
 `.gitignore` until you build, so `go build` works on a fresh checkout. Vite
 empties `dist` and the Vite config restores the placeholder, keeping the tree
-clean. `make build` and `make run` build the SPA first.
+clean. `make build` and `make run` build the SPA first, running `npm ci` if the
+SPA dependencies are missing.
 
 ## Development
 
 | Command | Description |
 |---|---|
-| `make web-install` | Install SPA dependencies (`npm ci`) |
+| `make web-install` | Reinstall SPA dependencies (`npm ci`); web targets do this automatically when needed |
 | `make run` | Build the SPA and run the server on `:8080` |
 | `make web-dev` | Vite dev server on `:5173` with HMR |
 | `make build` | Typecheck and build the SPA, then the Go binary |
