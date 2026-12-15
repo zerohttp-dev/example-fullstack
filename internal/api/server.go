@@ -68,6 +68,10 @@ func New(cfg config.Config) (*zh.Server, error) {
 // server without opening a listener. main passes Redis-backed stores when
 // Redis is configured.
 func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
+	if cfg.PprofEnabled && (cfg.PprofUsername == "") != (cfg.PprofPassword == "") {
+		return nil, errors.New("api: pprof username and password must be set together")
+	}
+
 	securityHeaders := securityheaders.Config{
 		// The SPA ships prebuilt JS and CSS from the same origin, so no
 		// inline script or style is needed.
