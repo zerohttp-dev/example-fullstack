@@ -21,6 +21,12 @@ services:
   redis:
     image: redis:8.12-alpine
     restart: unless-stopped
+    # Revocations must survive container recreation, or a logged-out refresh
+    # token becomes valid again. Rate-limit keys also persist, but their short
+    # TTLs keep them harmless.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -65,3 +71,4 @@ services:
 
 volumes:
   mongo-data:
+  redis-data:
