@@ -9,7 +9,7 @@ require (
 	go.zerohttp.dev/config/v2 v2.0.0
 	go.zerohttp.dev/contrib/middleware/ratelimit/redis/v2 v2.0.0
 	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0
-	go.zerohttp.dev/zerohttp/v2 v2.1.0
+	go.zerohttp.dev/zerohttp/v2 v2.2.0
 	golang.org/x/crypto v0.61.0
 )
 
