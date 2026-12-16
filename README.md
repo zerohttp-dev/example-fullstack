@@ -175,7 +175,10 @@ public tier.
 With `FULLSTACK_REDIS_URL`, refresh-token revocations are stored in Redis
 (`jwt:revoke:<jti>`), and the credential-endpoint rate limiter uses the Redis
 store from
-[`zerohttp-dev/contrib`](https://github.com/zerohttp-dev/contrib).
+[`zerohttp-dev/contrib`](https://github.com/zerohttp-dev/contrib). The compose
+stack runs Redis with AOF persistence and a named `redis-data` volume, so
+revocations survive container recreation. Rate-limit keys also persist, but
+their short TTLs keep them harmless.
 
 Without it, revocation resets on restart and each instance has its own buckets.
 That is fine for one instance; set `FULLSTACK_REDIS_URL` before scaling horizontally.
