@@ -20,7 +20,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"SERVER_ADDR", "SERVER_DEV_MODE", "SERVER_SECURE_COOKIES",
-		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED",
+		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
 		"AUTH_JWT_SECRET", "AUTH_CSRF_KEY", "AUTH_ACCESS_TOKEN_TTL",
 		"AUTH_REFRESH_TOKEN_TTL",
 		"REDIS_URL", "REDIS_KEY_PREFIX", "MONGO_URL", "MONGO_DATABASE",
@@ -101,6 +101,9 @@ func TestLoadDevelopmentDefaults(t *testing.T) {
 	}
 	if !cfg.CompressEnabled {
 		t.Error("CompressEnabled = false, want true by default")
+	}
+	if cfg.ShutdownTimeout != DefaultShutdownTimeout {
+		t.Errorf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, DefaultShutdownTimeout)
 	}
 	if cfg.PprofEnabled || cfg.PprofUsername != "" || cfg.PprofPassword != "" {
 		t.Errorf("Pprof = %v/%q/%q, want disabled", cfg.PprofEnabled, cfg.PprofUsername, cfg.PprofPassword)
@@ -268,6 +271,17 @@ func TestLoadRejectsNonPositiveTTLs(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsNonPositiveShutdownTimeout(t *testing.T) {
+	clearEnv(t)
+	withArgs(t)
+	inTempDir(t)
+	t.Setenv(envName("SERVER_SHUTDOWN_TIMEOUT"), "0s")
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "SHUTDOWN_TIMEOUT") {
+		t.Fatalf("error = %v, want a positive shutdown timeout requirement", err)
+	}
+}
+
 func TestIsLoopbackAddr(t *testing.T) {
 	cases := map[string]bool{
 		"localhost:8080": true,
@@ -306,6 +320,7 @@ func TestLoadProxyAndRedis(t *testing.T) {
 	t.Setenv(envName("PPROF_USERNAME"), "profile")
 	t.Setenv(envName("PPROF_PASSWORD"), "profilepass")
 	t.Setenv(envName("SERVER_COMPRESS_ENABLED"), "false")
+	t.Setenv(envName("SERVER_SHUTDOWN_TIMEOUT"), "15s")
 
 	cfg, err := Load()
 	if err != nil {
@@ -336,6 +351,9 @@ func TestLoadProxyAndRedis(t *testing.T) {
 	if cfg.CompressEnabled {
 		t.Error("CompressEnabled = true, want false from FULLSTACK_SERVER_COMPRESS_ENABLED")
 	}
+	if cfg.ShutdownTimeout != 15*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 15s from FULLSTACK_SERVER_SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout)
+	}
 	if !cfg.PprofEnabled || cfg.PprofUsername != "profile" || cfg.PprofPassword != "profilepass" {
 		t.Errorf("Pprof = %v/%q/%q", cfg.PprofEnabled, cfg.PprofUsername, cfg.PprofPassword)
 	}
@@ -348,6 +366,7 @@ func TestLoadConfigFile(t *testing.T) {
 
 	content := `[server]
 addr = "127.0.0.1:9091"
+shutdown_timeout = "10s"
 trust_proxy_headers = true
 compress_enabled = false
 
@@ -410,6 +429,9 @@ password = "filepass"
 	}
 	if cfg.CompressEnabled {
 		t.Error("CompressEnabled = true, want false from the file")
+	}
+	if cfg.ShutdownTimeout != 10*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 10s from the file", cfg.ShutdownTimeout)
 	}
 	if !cfg.OTel.Enabled || cfg.OTel.Insecure ||
 		cfg.OTel.ServiceName != "file-service" || cfg.OTel.Protocol != "http" ||

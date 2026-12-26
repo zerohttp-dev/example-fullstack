@@ -35,6 +35,7 @@ func testConfig() config.Config {
 		SecureCookies:   false,
 		DevMode:         true,
 		CompressEnabled: true,
+		ShutdownTimeout: config.DefaultShutdownTimeout,
 	}
 }
 

@@ -17,8 +17,6 @@ import (
 	"go.zerohttp.dev/example-fullstack/internal/config"
 )
 
-const shutdownTimeout = 10 * time.Second
-
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
@@ -35,7 +33,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if err := serve(context.Background(), app, closeDeps, shutdownTimeout); err != nil {
+	if err := serve(context.Background(), app, closeDeps, cfg.ShutdownTimeout); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -47,6 +47,10 @@ type Config struct {
 	// compresses responses.
 	CompressEnabled bool
 
+	// ShutdownTimeout is how long the server waits for in-flight requests to
+	// finish after shutdown starts.
+	ShutdownTimeout time.Duration
+
 	// DevMode enables development conveniences: the committed development
 	// secrets and the seeded demo account. It defaults to true when Addr is a
 	// loopback address and false otherwise. Set FULLSTACK_SERVER_DEV_MODE or
@@ -107,11 +111,12 @@ type fileConfig struct {
 }
 
 type serverConfig struct {
-	Addr              string `mapstructure:"addr" flag:"addr" usage:"HTTP server address"`
-	DevMode           bool   `mapstructure:"dev_mode" flag:"dev-mode" usage:"enable development mode"`
-	SecureCookies     bool   `mapstructure:"secure_cookies" flag:"secure-cookies" usage:"set the Secure flag on cookies"`
-	CompressEnabled   bool   `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses (disable when a proxy already does)"`
-	TrustProxyHeaders bool   `mapstructure:"trust_proxy_headers" flag:"trust-proxy-headers" usage:"key rate limits by X-Forwarded-For"`
+	Addr              string        `mapstructure:"addr" flag:"addr" usage:"HTTP server address"`
+	DevMode           bool          `mapstructure:"dev_mode" flag:"dev-mode" usage:"enable development mode"`
+	SecureCookies     bool          `mapstructure:"secure_cookies" flag:"secure-cookies" usage:"set the Secure flag on cookies"`
+	CompressEnabled   bool          `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses (disable when a proxy already does)"`
+	TrustProxyHeaders bool          `mapstructure:"trust_proxy_headers" flag:"trust-proxy-headers" usage:"key rate limits by X-Forwarded-For"`
+	ShutdownTimeout   time.Duration `mapstructure:"shutdown_timeout" flag:"shutdown-timeout" usage:"shutdown timeout"`
 }
 
 type authConfig struct {
@@ -187,6 +192,7 @@ var (
 // Default token lifetimes and settings.
 const (
 	DefaultAddr               = "localhost:8080"
+	DefaultShutdownTimeout    = 30 * time.Second
 	DefaultAccessTokenTTL     = 15 * time.Minute
 	DefaultRefreshTokenTTL    = 7 * 24 * time.Hour
 	DefaultRedisKeyPrefix     = "zerohttp-example-fullstack:"
@@ -233,6 +239,7 @@ func Load() (Config, error) {
 		RefreshTokenTTL:   fc.Auth.RefreshTokenTTL,
 		SecureCookies:     fc.Server.SecureCookies,
 		CompressEnabled:   fc.Server.CompressEnabled,
+		ShutdownTimeout:   fc.Server.ShutdownTimeout,
 		DevMode:           fc.Server.DevMode,
 		TrustProxyHeaders: fc.Server.TrustProxyHeaders,
 		RedisURL:          fc.Redis.URL,
@@ -287,6 +294,9 @@ func Load() (Config, error) {
 		}
 	}
 
+	if cfg.ShutdownTimeout <= 0 {
+		return Config{}, fmt.Errorf("FULLSTACK_SERVER_SHUTDOWN_TIMEOUT must be positive, got %s", cfg.ShutdownTimeout)
+	}
 	if cfg.AccessTokenTTL <= 0 {
 		return Config{}, fmt.Errorf("FULLSTACK_AUTH_ACCESS_TOKEN_TTL must be positive, got %s", cfg.AccessTokenTTL)
 	}
@@ -308,6 +318,7 @@ func defaultFileConfig() fileConfig {
 		Server: serverConfig{
 			Addr:            DefaultAddr,
 			CompressEnabled: true,
+			ShutdownTimeout: DefaultShutdownTimeout,
 		},
 		Auth: authConfig{
 			AccessTokenTTL:  DefaultAccessTokenTTL,
