@@ -251,16 +251,12 @@ func (f *fakeServer) Shutdown(context.Context) error {
 
 func TestServeStartError(t *testing.T) {
 	wantErr := errors.New("listen failed")
-	closeErr := errors.New("close failed")
 	app := newFakeServer(wantErr, nil)
 
-	err := serve(context.Background(), app, func() error { return closeErr }, time.Second)
+	err := serve(context.Background(), app, time.Second)
 
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected %v, got %v", wantErr, err)
-	}
-	if !errors.Is(err, closeErr) {
-		t.Fatalf("expected %v, got %v", closeErr, err)
 	}
 }
 
@@ -269,13 +265,9 @@ func TestServeShutdownOnContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	closeCalls := 0
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, app, func() error {
-			closeCalls++
-			return nil
-		}, time.Second)
+		done <- serve(ctx, app, time.Second)
 	}()
 
 	<-app.started
@@ -295,8 +287,40 @@ func TestServeShutdownOnContextCancel(t *testing.T) {
 	default:
 		t.Fatal("server was not shut down")
 	}
-	if closeCalls != 1 {
-		t.Fatalf("closeDeps calls = %d, want 1", closeCalls)
+}
+
+func isolateRunConfig(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{config.AppName}
+
+	prefix := strings.ToUpper(config.AppName) + "_"
+	for _, key := range []string{
+		"CONFIG", "SERVER_ADDR", "SERVER_DEV_MODE", "SERVER_SECURE_COOKIES",
+		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
+		"AUTH_JWT_SECRET", "AUTH_CSRF_KEY", "AUTH_ACCESS_TOKEN_TTL", "AUTH_REFRESH_TOKEN_TTL",
+		"REDIS_URL", "REDIS_KEY_PREFIX", "MONGO_URL", "MONGO_DATABASE",
+		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
+		"OTEL_EXPORT_INTERVAL", "OTEL_INSECURE",
+		"RATE_LIMIT_PUBLIC_RATE", "RATE_LIMIT_PUBLIC_WINDOW",
+		"RATE_LIMIT_AUTH_RATE", "RATE_LIMIT_AUTH_WINDOW",
+		"PPROF_ENABLED", "PPROF_USERNAME", "PPROF_PASSWORD",
+	} {
+		t.Setenv(prefix+key, "")
+	}
+	t.Setenv(prefix+"SERVER_ADDR", "localhost:0")
+}
+
+func TestRunServesUntilCanceled(t *testing.T) {
+	isolateRunConfig(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
 	}
 }
 
@@ -307,7 +331,7 @@ func TestServeShutdownError(t *testing.T) {
 	defer cancel()
 
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, app, nil, time.Second) }()
+	go func() { done <- serve(ctx, app, time.Second) }()
 
 	<-app.started
 	cancel()
