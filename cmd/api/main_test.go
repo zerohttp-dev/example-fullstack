@@ -27,15 +27,16 @@ import (
 
 func testConfig() config.Config {
 	return config.Config{
-		Addr:            "localhost:0",
-		JWTSecret:       config.DevelopmentJWTSecret,
-		CSRFKey:         config.DevelopmentCSRFKey,
-		AccessTokenTTL:  config.DefaultAccessTokenTTL,
-		RefreshTokenTTL: config.DefaultRefreshTokenTTL,
-		SecureCookies:   false,
-		DevMode:         true,
-		CompressEnabled: true,
-		ShutdownTimeout: config.DefaultShutdownTimeout,
+		BindAddr:            "localhost:0",
+		JWTSecret:           config.DevelopmentJWTSecret,
+		CSRFKey:             config.DevelopmentCSRFKey,
+		AccessTokenTTL:      config.DefaultAccessTokenTTL,
+		RefreshTokenTTL:     config.DefaultRefreshTokenTTL,
+		SecureCookies:       false,
+		DevMode:             true,
+		CompressEnabled:     true,
+		MaxRequestBodyBytes: config.DefaultMaxRequestBodyBytes,
+		ShutdownTimeout:     config.DefaultShutdownTimeout,
 	}
 }
 
@@ -300,8 +301,8 @@ func isolateRunConfig(t *testing.T) {
 
 	prefix := strings.ToUpper(config.AppName) + "_"
 	for _, key := range []string{
-		"CONFIG", "SERVER_ADDR", "SERVER_DEV_MODE", "SERVER_SECURE_COOKIES",
-		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
+		"CONFIG", "SERVER_BIND_ADDR", "SERVER_DEV_MODE", "SERVER_SECURE_COOKIES",
+		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED", "SERVER_MAX_REQUEST_BODY_BYTES", "SERVER_SHUTDOWN_TIMEOUT",
 		"AUTH_JWT_SECRET", "AUTH_CSRF_KEY", "AUTH_ACCESS_TOKEN_TTL", "AUTH_REFRESH_TOKEN_TTL",
 		"REDIS_URL", "REDIS_KEY_PREFIX", "MONGO_URL", "MONGO_DATABASE",
 		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
@@ -312,7 +313,7 @@ func isolateRunConfig(t *testing.T) {
 	} {
 		t.Setenv(prefix+key, "")
 	}
-	t.Setenv(prefix+"SERVER_ADDR", "localhost:0")
+	t.Setenv(prefix+"SERVER_BIND_ADDR", "localhost:0")
 }
 
 func TestRunServesUntilCanceled(t *testing.T) {

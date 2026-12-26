@@ -18,6 +18,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 	"go.zerohttp.dev/zerohttp/v2/middleware/nocache"
 	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
 	"go.zerohttp.dev/zerohttp/v2/middleware/securityheaders"
 	"go.zerohttp.dev/zerohttp/v2/middleware/tracer"
 	"go.zerohttp.dev/zerohttp/v2/openapi"
@@ -134,7 +135,7 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 	}
 
 	appCfg := zh.Config{
-		HTTP:            zh.HTTPConfig{Addr: cfg.Addr},
+		HTTP:            zh.HTTPConfig{Addr: cfg.BindAddr},
 		SecurityHeaders: securityHeaders,
 		StaticCacheControl: func(name string, fallback bool) string {
 			// Vite emits content-hashed files under assets/, so they can be
@@ -166,6 +167,9 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 	if cfg.CompressEnabled {
 		app.Use(compress.New())
 	}
+	// Cap request bodies before they reach a handler. JSON payloads in this
+	// API are small; the limit is configurable via server.max_request_body_bytes.
+	app.Use(requestbodysize.New(requestbodysize.Config{MaxBytes: cfg.MaxRequestBodyBytes}))
 	app.Use(nocache.New(nocache.Config{
 		IncludedPaths: []string{"/api/"},
 		// The defaults include no-transform, which instructs intermediaries

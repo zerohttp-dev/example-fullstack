@@ -21,8 +21,8 @@ var ErrHelp = zcconfig.ErrHelp
 
 // Config holds the server configuration.
 type Config struct {
-	// Addr is the address the HTTP server listens on.
-	Addr string
+	// BindAddr is the address the HTTP server listens on.
+	BindAddr string
 
 	// JWTSecret is the HS256 signing key. It must be at least 32 bytes.
 	JWTSecret []byte
@@ -47,12 +47,15 @@ type Config struct {
 	// compresses responses.
 	CompressEnabled bool
 
+	// MaxRequestBodyBytes is the largest request body the server accepts.
+	MaxRequestBodyBytes int64
+
 	// ShutdownTimeout is how long the server waits for in-flight requests to
 	// finish after shutdown starts.
 	ShutdownTimeout time.Duration
 
 	// DevMode enables development conveniences: the committed development
-	// secrets and the seeded demo account. It defaults to true when Addr is a
+	// secrets and the seeded demo account. It defaults to true when BindAddr is a
 	// loopback address and false otherwise. Set FULLSTACK_SERVER_DEV_MODE or
 	// [server].dev_mode to override.
 	DevMode bool
@@ -111,12 +114,13 @@ type fileConfig struct {
 }
 
 type serverConfig struct {
-	Addr              string        `mapstructure:"addr" flag:"addr" usage:"HTTP server address"`
-	DevMode           bool          `mapstructure:"dev_mode" flag:"dev-mode" usage:"enable development mode"`
-	SecureCookies     bool          `mapstructure:"secure_cookies" flag:"secure-cookies" usage:"set the Secure flag on cookies"`
-	CompressEnabled   bool          `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses (disable when a proxy already does)"`
-	TrustProxyHeaders bool          `mapstructure:"trust_proxy_headers" flag:"trust-proxy-headers" usage:"key rate limits by X-Forwarded-For"`
-	ShutdownTimeout   time.Duration `mapstructure:"shutdown_timeout" flag:"shutdown-timeout" usage:"shutdown timeout"`
+	BindAddr            string        `mapstructure:"bind_addr" flag:"bind-addr" usage:"HTTP server address"`
+	DevMode             bool          `mapstructure:"dev_mode" flag:"dev-mode" usage:"enable development mode"`
+	SecureCookies       bool          `mapstructure:"secure_cookies" flag:"secure-cookies" usage:"set the Secure flag on cookies"`
+	CompressEnabled     bool          `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses (disable when a proxy already does)"`
+	MaxRequestBodyBytes int64         `mapstructure:"max_request_body_bytes" flag:"max-request-body-bytes" usage:"maximum request body size in bytes"`
+	TrustProxyHeaders   bool          `mapstructure:"trust_proxy_headers" flag:"trust-proxy-headers" usage:"key rate limits by X-Forwarded-For"`
+	ShutdownTimeout     time.Duration `mapstructure:"shutdown_timeout" flag:"shutdown-timeout" usage:"shutdown timeout"`
 }
 
 type authConfig struct {
@@ -191,19 +195,20 @@ var (
 
 // Default token lifetimes and settings.
 const (
-	DefaultAddr               = "localhost:8080"
-	DefaultShutdownTimeout    = 30 * time.Second
-	DefaultAccessTokenTTL     = 15 * time.Minute
-	DefaultRefreshTokenTTL    = 7 * 24 * time.Hour
-	DefaultRedisKeyPrefix     = "zerohttp-example-fullstack:"
-	DefaultMongoDatabase      = "zerohttp-example-fullstack"
-	DefaultOTelService        = AppName
-	DefaultOTelProtocol       = "grpc"
-	DefaultOTelEndpoint       = "localhost:4317"
-	DefaultOTelExportInterval = 5 * time.Second
-	DefaultPublicRateLimit    = 600
-	DefaultAuthRateLimit      = 60
-	DefaultRateWindow         = time.Minute
+	DefaultBindAddr            = "localhost:8080"
+	DefaultMaxRequestBodyBytes = 1 << 20
+	DefaultShutdownTimeout     = 30 * time.Second
+	DefaultAccessTokenTTL      = 15 * time.Minute
+	DefaultRefreshTokenTTL     = 7 * 24 * time.Hour
+	DefaultRedisKeyPrefix      = "zerohttp-example-fullstack:"
+	DefaultMongoDatabase       = "zerohttp-example-fullstack"
+	DefaultOTelService         = AppName
+	DefaultOTelProtocol        = "grpc"
+	DefaultOTelEndpoint        = "localhost:4317"
+	DefaultOTelExportInterval  = 5 * time.Second
+	DefaultPublicRateLimit     = 600
+	DefaultAuthRateLimit       = 60
+	DefaultRateWindow          = time.Minute
 )
 
 // Load reads configuration from a TOML file, environment variables, and
@@ -213,7 +218,7 @@ const (
 // config.toml found in ., /etc/fullstack/, or $HOME/.config/fullstack.
 //
 // Environment variables use the FULLSTACK_ prefix and the dotted config path
-// with dots replaced by underscores, for example FULLSTACK_SERVER_ADDR.
+// with dots replaced by underscores, for example FULLSTACK_SERVER_BIND_ADDR.
 func Load() (Config, error) {
 	fc := defaultFileConfig()
 
@@ -232,20 +237,21 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Addr:              fc.Server.Addr,
-		JWTSecret:         []byte(fc.Auth.JWTSecret),
-		CSRFKey:           []byte(fc.Auth.CSRFKey),
-		AccessTokenTTL:    fc.Auth.AccessTokenTTL,
-		RefreshTokenTTL:   fc.Auth.RefreshTokenTTL,
-		SecureCookies:     fc.Server.SecureCookies,
-		CompressEnabled:   fc.Server.CompressEnabled,
-		ShutdownTimeout:   fc.Server.ShutdownTimeout,
-		DevMode:           fc.Server.DevMode,
-		TrustProxyHeaders: fc.Server.TrustProxyHeaders,
-		RedisURL:          fc.Redis.URL,
-		RedisKeyPrefix:    fc.Redis.KeyPrefix,
-		MongoURL:          fc.Mongo.URL,
-		MongoDatabase:     fc.Mongo.Database,
+		BindAddr:            fc.Server.BindAddr,
+		JWTSecret:           []byte(fc.Auth.JWTSecret),
+		CSRFKey:             []byte(fc.Auth.CSRFKey),
+		AccessTokenTTL:      fc.Auth.AccessTokenTTL,
+		RefreshTokenTTL:     fc.Auth.RefreshTokenTTL,
+		SecureCookies:       fc.Server.SecureCookies,
+		CompressEnabled:     fc.Server.CompressEnabled,
+		MaxRequestBodyBytes: fc.Server.MaxRequestBodyBytes,
+		ShutdownTimeout:     fc.Server.ShutdownTimeout,
+		DevMode:             fc.Server.DevMode,
+		TrustProxyHeaders:   fc.Server.TrustProxyHeaders,
+		RedisURL:            fc.Redis.URL,
+		RedisKeyPrefix:      fc.Redis.KeyPrefix,
+		MongoURL:            fc.Mongo.URL,
+		MongoDatabase:       fc.Mongo.Database,
 		OTel: OTelConfig{
 			Enabled:        fc.OTel.Enabled,
 			ServiceName:    fc.OTel.ServiceName,
@@ -266,7 +272,7 @@ func Load() (Config, error) {
 	// dev_mode and secure_cookies have computed defaults, so replace the
 	// placeholders only when no flag, environment variable, or file set them.
 	if !loader.IsExplicit("server.dev_mode") {
-		cfg.DevMode = isLoopbackAddr(cfg.Addr)
+		cfg.DevMode = isLoopbackAddr(cfg.BindAddr)
 	}
 	if !loader.IsExplicit("server.secure_cookies") {
 		cfg.SecureCookies = !cfg.DevMode
@@ -297,6 +303,9 @@ func Load() (Config, error) {
 	if cfg.ShutdownTimeout <= 0 {
 		return Config{}, fmt.Errorf("FULLSTACK_SERVER_SHUTDOWN_TIMEOUT must be positive, got %s", cfg.ShutdownTimeout)
 	}
+	if cfg.MaxRequestBodyBytes <= 0 {
+		return Config{}, fmt.Errorf("FULLSTACK_SERVER_MAX_REQUEST_BODY_BYTES must be positive, got %d", cfg.MaxRequestBodyBytes)
+	}
 	if cfg.AccessTokenTTL <= 0 {
 		return Config{}, fmt.Errorf("FULLSTACK_AUTH_ACCESS_TOKEN_TTL must be positive, got %s", cfg.AccessTokenTTL)
 	}
@@ -316,9 +325,10 @@ func Load() (Config, error) {
 func defaultFileConfig() fileConfig {
 	return fileConfig{
 		Server: serverConfig{
-			Addr:            DefaultAddr,
-			CompressEnabled: true,
-			ShutdownTimeout: DefaultShutdownTimeout,
+			BindAddr:            DefaultBindAddr,
+			CompressEnabled:     true,
+			MaxRequestBodyBytes: DefaultMaxRequestBodyBytes,
+			ShutdownTimeout:     DefaultShutdownTimeout,
 		},
 		Auth: authConfig{
 			AccessTokenTTL:  DefaultAccessTokenTTL,

@@ -19,8 +19,8 @@ func envName(key string) string {
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"SERVER_ADDR", "SERVER_DEV_MODE", "SERVER_SECURE_COOKIES",
-		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
+		"SERVER_BIND_ADDR", "SERVER_DEV_MODE", "SERVER_SECURE_COOKIES",
+		"SERVER_TRUST_PROXY_HEADERS", "SERVER_COMPRESS_ENABLED", "SERVER_MAX_REQUEST_BODY_BYTES", "SERVER_SHUTDOWN_TIMEOUT",
 		"AUTH_JWT_SECRET", "AUTH_CSRF_KEY", "AUTH_ACCESS_TOKEN_TTL",
 		"AUTH_REFRESH_TOKEN_TTL",
 		"REDIS_URL", "REDIS_KEY_PREFIX", "MONGO_URL", "MONGO_DATABASE",
@@ -64,7 +64,7 @@ func TestLoadDevelopmentDefaults(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "localhost:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "localhost:8080")
 
 	cfg, err := Load()
 	if err != nil {
@@ -102,6 +102,9 @@ func TestLoadDevelopmentDefaults(t *testing.T) {
 	if !cfg.CompressEnabled {
 		t.Error("CompressEnabled = false, want true by default")
 	}
+	if cfg.MaxRequestBodyBytes != DefaultMaxRequestBodyBytes {
+		t.Errorf("MaxRequestBodyBytes = %d, want %d", cfg.MaxRequestBodyBytes, DefaultMaxRequestBodyBytes)
+	}
 	if cfg.ShutdownTimeout != DefaultShutdownTimeout {
 		t.Errorf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, DefaultShutdownTimeout)
 	}
@@ -124,7 +127,7 @@ func TestLoadLoopbackAddresses(t *testing.T) {
 	inTempDir(t)
 
 	for _, addr := range []string{"localhost:8080", "127.0.0.1:8080", "[::1]:8080"} {
-		t.Setenv(envName("SERVER_ADDR"), addr)
+		t.Setenv(envName("SERVER_BIND_ADDR"), addr)
 
 		cfg, err := Load()
 		if err != nil {
@@ -140,7 +143,7 @@ func TestLoadProductionRequiresSecrets(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "0.0.0.0:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "0.0.0.0:8080")
 
 	_, err := Load()
 	if err == nil {
@@ -155,7 +158,7 @@ func TestLoadProductionWithSecrets(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "0.0.0.0:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "0.0.0.0:8080")
 	t.Setenv(envName("AUTH_JWT_SECRET"), testSecret)
 	t.Setenv(envName("AUTH_CSRF_KEY"), testSecret)
 
@@ -175,7 +178,7 @@ func TestLoadRejectsDevelopmentSecretsOutsideDevMode(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "0.0.0.0:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "0.0.0.0:8080")
 	t.Setenv(envName("AUTH_JWT_SECRET"), string(DevelopmentJWTSecret))
 	t.Setenv(envName("AUTH_CSRF_KEY"), string(DevelopmentCSRFKey))
 
@@ -188,7 +191,7 @@ func TestLoadDevModeOverride(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "0.0.0.0:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "0.0.0.0:8080")
 	t.Setenv(envName("SERVER_DEV_MODE"), "true")
 
 	cfg, err := Load()
@@ -207,7 +210,7 @@ func TestLoadProductionOverrideOnLoopback(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "localhost:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "localhost:8080")
 	t.Setenv(envName("SERVER_DEV_MODE"), "false")
 
 	if _, err := Load(); err == nil {
@@ -219,7 +222,7 @@ func TestLoadSecureCookiesOverride(t *testing.T) {
 	clearEnv(t)
 	withArgs(t)
 	inTempDir(t)
-	t.Setenv(envName("SERVER_ADDR"), "0.0.0.0:8080")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "0.0.0.0:8080")
 	t.Setenv(envName("AUTH_JWT_SECRET"), testSecret)
 	t.Setenv(envName("AUTH_CSRF_KEY"), testSecret)
 	t.Setenv(envName("SERVER_SECURE_COOKIES"), "false")
@@ -365,10 +368,11 @@ func TestLoadConfigFile(t *testing.T) {
 	inTempDir(t)
 
 	content := `[server]
-addr = "127.0.0.1:9091"
+bind_addr = "127.0.0.1:9091"
 shutdown_timeout = "10s"
 trust_proxy_headers = true
 compress_enabled = false
+max_request_body_bytes = 4096
 
 [auth]
 access_token_ttl = "5m"
@@ -409,8 +413,11 @@ password = "filepass"
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.1:9091" {
-		t.Errorf("Addr = %q", cfg.Addr)
+	if cfg.BindAddr != "127.0.0.1:9091" {
+		t.Errorf("BindAddr = %q", cfg.BindAddr)
+	}
+	if cfg.MaxRequestBodyBytes != 4096 {
+		t.Errorf("MaxRequestBodyBytes = %d, want 4096", cfg.MaxRequestBodyBytes)
 	}
 	if !cfg.DevMode {
 		t.Error("DevMode = false, want inferred true for a loopback address")
@@ -466,7 +473,7 @@ func TestLoadConfigFileDevMode(t *testing.T) {
 			withArgs(t)
 			inTempDir(t)
 
-			content := "[server]\naddr = \"" + tc.addr + "\"\ndev_mode = " + tc.devMode + "\n"
+			content := "[server]\nbind_addr = \"" + tc.addr + "\"\ndev_mode = " + tc.devMode + "\n"
 			if err := os.WriteFile("config.toml", []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -492,7 +499,7 @@ func TestLoadConfigFileSecureCookies(t *testing.T) {
 	inTempDir(t)
 
 	content := `[server]
-addr = "localhost:8080"
+bind_addr = "localhost:8080"
 secure_cookies = true
 `
 	if err := os.WriteFile("config.toml", []byte(content), 0o600); err != nil {
@@ -532,8 +539,8 @@ func TestLoadShippedConfigFiles(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			if cfg.Addr == "" {
-				t.Error("Addr is empty")
+			if cfg.BindAddr == "" {
+				t.Error("BindAddr is empty")
 			}
 		})
 	}
@@ -547,7 +554,7 @@ func TestLoadFileFromHomeConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(homeConfig, "config.toml"),
-		[]byte("[server]\naddr = \"127.0.0.1:4444\"\n"), 0o600); err != nil {
+		[]byte("[server]\nbind_addr = \"127.0.0.1:4444\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	withArgs(t)
@@ -556,8 +563,8 @@ func TestLoadFileFromHomeConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.1:4444" {
-		t.Errorf("Addr = %q, want the home config value", cfg.Addr)
+	if cfg.BindAddr != "127.0.0.1:4444" {
+		t.Errorf("BindAddr = %q, want the home config value", cfg.BindAddr)
 	}
 }
 
@@ -578,7 +585,7 @@ func TestLoadConfigFromEnv(t *testing.T) {
 	dir := inTempDir(t)
 
 	path := filepath.Join(dir, "custom.toml")
-	if err := os.WriteFile(path, []byte("[server]\naddr = \"127.0.0.1:7777\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("[server]\nbind_addr = \"127.0.0.1:7777\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envName("CONFIG"), path)
@@ -587,8 +594,8 @@ func TestLoadConfigFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.1:7777" {
-		t.Errorf("Addr = %q, want the FULLSTACK_CONFIG file value", cfg.Addr)
+	if cfg.BindAddr != "127.0.0.1:7777" {
+		t.Errorf("BindAddr = %q, want the FULLSTACK_CONFIG file value", cfg.BindAddr)
 	}
 }
 
@@ -601,7 +608,7 @@ func TestLoadFlagConfigOverridesEnv(t *testing.T) {
 		"env.toml":  "127.0.0.1:1111",
 		"flag.toml": "127.0.0.2:2222",
 	} {
-		content := "[server]\naddr = \"" + addr + "\"\n"
+		content := "[server]\nbind_addr = \"" + addr + "\"\n"
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -612,8 +619,26 @@ func TestLoadFlagConfigOverridesEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.2:2222" {
-		t.Errorf("Addr = %q, want the --config file value", cfg.Addr)
+	if cfg.BindAddr != "127.0.0.2:2222" {
+		t.Errorf("BindAddr = %q, want the --config file value", cfg.BindAddr)
+	}
+}
+
+func TestLoadRejectsNonPositiveMaxRequestBodyBytes(t *testing.T) {
+	for _, value := range []string{"0", "-1"} {
+		t.Run(value, func(t *testing.T) {
+			clearEnv(t)
+			inTempDir(t)
+			withArgs(t)
+			if err := os.WriteFile("config.toml", []byte("[server]\nmax_request_body_bytes = "+value+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), "MAX_REQUEST_BODY_BYTES") {
+				t.Fatalf("error = %v, want max_request_body_bytes error", err)
+			}
+		})
 	}
 }
 
@@ -643,23 +668,27 @@ func TestLoadMissingExplicitConfig(t *testing.T) {
 func TestLoadPriorityFlagOverEnvOverFile(t *testing.T) {
 	clearEnv(t)
 	inTempDir(t)
-	withArgs(t, "--addr", "127.0.0.3:3333")
+	withArgs(t, "--bind-addr", "127.0.0.3:3333", "--max-request-body-bytes=8192")
 
 	if err := os.WriteFile(
 		"config.toml",
-		[]byte("[server]\naddr = \"127.0.0.1:1111\"\n"),
+		[]byte("[server]\nbind_addr = \"127.0.0.1:1111\"\n"),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(envName("SERVER_ADDR"), "127.0.0.2:2222")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "127.0.0.2:2222")
+	t.Setenv(envName("SERVER_MAX_REQUEST_BODY_BYTES"), "4096")
 
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.3:3333" {
-		t.Errorf("Addr = %q, want the flag value", cfg.Addr)
+	if cfg.BindAddr != "127.0.0.3:3333" {
+		t.Errorf("BindAddr = %q, want the flag value", cfg.BindAddr)
+	}
+	if cfg.MaxRequestBodyBytes != 8192 {
+		t.Errorf("MaxRequestBodyBytes = %d, want the flag value 8192", cfg.MaxRequestBodyBytes)
 	}
 }
 
@@ -670,19 +699,23 @@ func TestLoadEnvOverridesFile(t *testing.T) {
 
 	if err := os.WriteFile(
 		"config.toml",
-		[]byte("[server]\naddr = \"127.0.0.1:1111\"\n"),
+		[]byte("[server]\nbind_addr = \"127.0.0.1:1111\"\n"),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(envName("SERVER_ADDR"), "127.0.0.2:2222")
+	t.Setenv(envName("SERVER_BIND_ADDR"), "127.0.0.2:2222")
+	t.Setenv(envName("SERVER_MAX_REQUEST_BODY_BYTES"), "4096")
 
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.2:2222" {
-		t.Errorf("Addr = %q, want the environment value", cfg.Addr)
+	if cfg.BindAddr != "127.0.0.2:2222" {
+		t.Errorf("BindAddr = %q, want the environment value", cfg.BindAddr)
+	}
+	if cfg.MaxRequestBodyBytes != 4096 {
+		t.Errorf("MaxRequestBodyBytes = %d, want the environment value 4096", cfg.MaxRequestBodyBytes)
 	}
 }
 

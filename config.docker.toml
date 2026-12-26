@@ -3,9 +3,10 @@
 # unless FULLSTACK_SERVER_DEV_MODE=true is also set.
 
 [server]
-addr = "0.0.0.0:8080"
+bind_addr = "0.0.0.0:8080"
 shutdown_timeout = "30s"
 compress_enabled = true
+max_request_body_bytes = 1048576
 
 [auth]
 access_token_ttl = "15m"

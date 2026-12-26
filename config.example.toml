@@ -3,7 +3,7 @@
 # searches ., /etc/fullstack/, and $HOME/.config/fullstack.
 
 [server]
-addr = "localhost:8080"
+bind_addr = "localhost:8080"
 # How long to wait for in-flight requests to finish during shutdown.
 shutdown_timeout = "30s"
 # dev_mode defaults to true for loopback addresses and false otherwise.
@@ -13,6 +13,8 @@ shutdown_timeout = "30s"
 trust_proxy_headers = false
 # Disable when a reverse proxy or load balancer in front compresses responses.
 compress_enabled = true
+# Maximum request body size in bytes. Defaults to 1 MiB.
+max_request_body_bytes = 1048576
 
 [auth]
 # Required when development mode is off. Both must be at least 32 bytes.
