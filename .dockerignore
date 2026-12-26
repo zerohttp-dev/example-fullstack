@@ -19,6 +19,8 @@
 !web/vite.config.ts
 !web/public/
 !web/public/**
+!web/scripts/
+!web/scripts/**
 !web/src/
 !web/src/**
 !web/test/

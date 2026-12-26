@@ -24,6 +24,8 @@ with your domain.
   Locks, so tabs do not retire each other's tokens.
 - **Typed API + OpenAPI 3.1.** Handlers declare request and response structs
   once; the spec is generated at `/api/openapi.json`.
+- **Generated TypeScript client.** `openapi/clientgen` turns that spec into the
+  SPA's client, so routes and models cannot drift from the Go handlers.
 - **Secure defaults.** Fail-closed configuration, Argon2id passwords, a strict
   CSP, HSTS when cookies are secure, body limits, request IDs, panic recovery,
   and compression.
@@ -211,11 +213,32 @@ CSRF because a cross-site form cannot set that header, and the JWT is still
 validated. Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
 Problem Details. The OpenAPI document declares both schemes.
 
+## TypeScript client
+
+`cmd/genclient` builds the API and generates the typed client from its OpenAPI
+document under `web/src/api`. Regenerate it after changing a handler or model:
+
+```bash
+make client
+make client-check   # exits non-zero when the committed client is stale
+```
+
+The generated files are committed, so a fresh checkout builds without running
+the generator. `web/src/lib/api.ts` wraps the generated `Client` and configures
+the runtime's session policy: cookie credentials, CSRF rotation and retry,
+refresh-on-401, and cross-tab refresh locking.
+
+The TypeScript runtime is source-only and not published to npm. `npm ci` runs
+`web/scripts/install-client-runtime.mjs`, which copies `@zerohttp/client` from
+the zerohttp module pinned in `go.mod` and compiles it into `node_modules`.
+Go is therefore required before installing the frontend.
+
 ## Layout
 
 ```
 .
 ├── cmd/api/            # main: load config, start server
+├── cmd/genclient/      # regenerate web/src/api from the OpenAPI document
 ├── internal/
 │   ├── api/            # routing and middleware wiring
 │   ├── api/handlers/   # auth and note handlers, CSRF
@@ -224,8 +247,10 @@ Problem Details. The OpenAPI document declares both schemes.
 │   ├── models/         # internal models, DTOs, and conversions
 │   └── store/          # MongoDB and in-memory data stores
 └── web/                # Solid + Vite SPA
+    ├── scripts/        # builds @zerohttp/client from the Go module
     ├── src/
-    │   ├── lib/        # typed API client and session context
+    │   ├── api/        # generated TypeScript client
+    │   ├── lib/        # session-aware wrapper and Solid context
     │   └── pages/
     └── dist/           # build output, embedded by web/embed.go
 ```
@@ -240,7 +265,9 @@ SPA dependencies are missing.
 
 | Command | Description |
 |---|---|
-| `make web-install` | Reinstall SPA dependencies (`npm ci`); web targets do this automatically when needed |
+| `make web-install` | Reinstall SPA dependencies and the client runtime (`npm ci`); web targets do this automatically when needed |
+| `make client` | Regenerate `web/src/api` from the OpenAPI document |
+| `make client-check` | Verify the committed client is current |
 | `make run` | Build the SPA and run the server on `:8080` |
 | `make web-dev` | Vite dev server on `:5173` with HMR |
 | `make build` | Typecheck and build the SPA, then the Go binary |

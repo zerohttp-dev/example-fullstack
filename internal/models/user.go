@@ -15,12 +15,13 @@ type User struct {
 }
 
 // UserResponse is the JSON response body for a user. It never includes the
-// password hash.
+// password hash. Responses are not validated; the validate tags mark fields
+// required in the OpenAPI schema and generated clients.
 type UserResponse struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string    `json:"id" validate:"required"`
+	Name      string    `json:"name" validate:"required"`
+	Email     string    `json:"email" validate:"required"`
+	CreatedAt time.Time `json:"created_at" validate:"required"`
 }
 
 // UserRegisterRequest is the body of POST /api/auth/register.

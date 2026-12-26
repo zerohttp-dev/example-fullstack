@@ -1,7 +1,7 @@
 import { useNavigate } from "@solidjs/router"
 import { type Component, createSignal, Show } from "solid-js"
 
-import { ApiError } from "../../lib/api"
+import { ApiError, DecodeError } from "../../lib/api"
 import { useSession } from "../../lib/session"
 
 type Mode = "login" | "register"
@@ -50,7 +50,9 @@ export const Login: Component = () => {
     } catch (err) {
       if (err instanceof ApiError) {
         setFieldErrors(err.fieldErrors)
-        setError(err.problem.detail ?? err.problem.title)
+        setError(err.problem?.detail ?? err.problem?.title ?? err.message)
+      } else if (err instanceof DecodeError) {
+        setError("The server returned an unexpected response.")
       } else {
         setError(err instanceof Error ? err.message : "Something went wrong.")
       }

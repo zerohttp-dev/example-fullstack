@@ -39,8 +39,7 @@ export const SessionProvider: ParentComponent = (props) => {
   onCleanup(() => setUnauthorizedHandler(null))
 
   api
-    .csrf()
-    .then(() => api.me())
+    .me()
     .then((user) => setUser(user))
     .catch((err) => {
       // 401 is the expected signed-out state. Anything else (the API being
@@ -71,8 +70,6 @@ export const SessionProvider: ParentComponent = (props) => {
       await api.logout()
       setUser(null)
       setError("")
-      // Re-arm the CSRF token for the next sign-in.
-      await api.csrf()
     },
   }
 
