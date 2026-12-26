@@ -57,12 +57,9 @@ func logStartup(cfg config.Config) {
 	if cfg.RedisURL != "" {
 		log.Print("Redis-backed token revocation and rate limiting enabled")
 	}
-	if cfg.TracerEnabled {
-		log.Printf("tracing enabled (service=%s, OTLP/gRPC %s, insecure=%t)",
-			cfg.TracerServiceName, cfg.TracerEndpoint, cfg.TracerInsecure)
-	}
-	if cfg.MetricsEnabled {
-		log.Printf("Prometheus metrics enabled on %s/metrics", cfg.MetricsAddr)
+	if cfg.OTel.Enabled {
+		log.Printf("OpenTelemetry enabled (service=%s, protocol=%s, endpoint=%s, export_interval=%s, insecure=%t)",
+			cfg.OTel.ServiceName, cfg.OTel.Protocol, cfg.OTel.Endpoint, cfg.OTel.ExportInterval, cfg.OTel.Insecure)
 	}
 	if cfg.PprofEnabled {
 		log.Print("pprof profiling enabled on /debug/pprof")

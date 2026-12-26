@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,12 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
+	"google.golang.org/grpc"
 
 	"go.zerohttp.dev/example-fullstack/internal/config"
 )
@@ -29,7 +35,6 @@ func testConfig() config.Config {
 		SecureCookies:   false,
 		DevMode:         true,
 		CompressEnabled: true,
-		MetricsEnabled:  false,
 	}
 }
 
@@ -77,26 +82,70 @@ func TestNewDependenciesMongoInvalidURL(t *testing.T) {
 	zhtest.AssertNil(t, closeDeps)
 }
 
-func TestNewDependenciesTracerError(t *testing.T) {
+func TestNewDependenciesOTelConfigError(t *testing.T) {
 	cfg := testConfig()
-	cfg.TracerEnabled = true
+	cfg.OTel.Enabled = true
 
 	_, closeDeps, err := newDependencies(context.Background(), cfg)
 	if err == nil {
-		t.Fatal("expected tracer configuration error")
+		t.Fatal("expected OTel configuration error")
 	}
 	zhtest.AssertNil(t, closeDeps)
 }
 
-func TestNewDependenciesTracerEnabled(t *testing.T) {
+func TestNewDependenciesOTelUnsupportedProtocol(t *testing.T) {
 	cfg := testConfig()
-	cfg.TracerEnabled = true
-	cfg.TracerServiceName = "fullstack-test"
-	cfg.TracerEndpoint = "127.0.0.1:1"
+	cfg.OTel.Enabled = true
+	cfg.OTel.ServiceName = "fullstack-test"
+	cfg.OTel.Protocol = "udp"
+
+	_, closeDeps, err := newDependencies(context.Background(), cfg)
+	if err == nil {
+		t.Fatal("expected unsupported protocol error")
+	}
+	zhtest.AssertNil(t, closeDeps)
+}
+
+func TestNewDependenciesOTelHTTP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	cfg := testConfig()
+	cfg.OTel.Enabled = true
+	cfg.OTel.ServiceName = "fullstack-test"
+	cfg.OTel.Protocol = "http"
+	cfg.OTel.Endpoint = strings.TrimPrefix(server.URL, "http://")
+	cfg.OTel.ExportInterval = 100 * time.Millisecond
+	cfg.OTel.Insecure = true
 
 	opts, closeDeps, err := newDependencies(context.Background(), cfg)
 	zhtest.AssertNoError(t, err)
+	zhtest.AssertNotNil(t, opts.Logger)
 	zhtest.AssertNotNil(t, opts.Tracer)
+	zhtest.AssertNotNil(t, opts.MetricsObserver)
+	zhtest.AssertNotNil(t, opts.MetricsRegistry)
+	zhtest.AssertNotNil(t, closeDeps)
+	zhtest.AssertNoError(t, closeDeps())
+}
+
+func TestNewDependenciesOTelEnabled(t *testing.T) {
+	endpoint, _ := startOTLPCollector(t)
+	cfg := testConfig()
+	cfg.OTel.Enabled = true
+	cfg.OTel.ServiceName = "fullstack-test"
+	cfg.OTel.Endpoint = endpoint
+	cfg.OTel.ExportInterval = 100 * time.Millisecond
+	cfg.OTel.Insecure = true
+
+	opts, closeDeps, err := newDependencies(context.Background(), cfg)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNotNil(t, opts.Logger)
+	zhtest.AssertNotNil(t, opts.Tracer)
+	zhtest.AssertNotNil(t, opts.MetricsObserver)
+	zhtest.AssertNotNil(t, opts.MetricsRegistry)
 	zhtest.AssertNotNil(t, closeDeps)
 	zhtest.AssertNoError(t, closeDeps())
 }
@@ -150,7 +199,7 @@ func TestNewAppPprofEnabled(t *testing.T) {
 
 func TestNewAppDependencyError(t *testing.T) {
 	cfg := testConfig()
-	cfg.TracerEnabled = true
+	cfg.OTel.Enabled = true
 
 	_, closeDeps, err := newApp(context.Background(), cfg)
 	if err == nil {
@@ -289,12 +338,12 @@ func TestLogStartupAllFeatures(t *testing.T) {
 	cfg.TrustProxyHeaders = true
 	cfg.MongoURL = "mongodb://localhost:27017"
 	cfg.RedisURL = "redis://localhost:6379"
-	cfg.TracerEnabled = true
-	cfg.TracerServiceName = "fullstack"
-	cfg.TracerEndpoint = "localhost:4317"
-	cfg.TracerInsecure = true
-	cfg.MetricsEnabled = true
-	cfg.MetricsAddr = "localhost:9090"
+	cfg.OTel.Enabled = true
+	cfg.OTel.ServiceName = "fullstack"
+	cfg.OTel.Protocol = "http"
+	cfg.OTel.Endpoint = "localhost:4317"
+	cfg.OTel.ExportInterval = 5 * time.Second
+	cfg.OTel.Insecure = true
 	cfg.PprofEnabled = true
 
 	out := captureLog(t, func() { logStartup(cfg) })
@@ -304,8 +353,8 @@ func TestLogStartupAllFeatures(t *testing.T) {
 		"TRUST_PROXY_HEADERS",
 		"MongoDB-backed data store enabled",
 		"Redis-backed token revocation",
-		"tracing enabled",
-		"Prometheus metrics enabled",
+		"OpenTelemetry enabled",
+		"protocol=http",
 		"pprof profiling enabled",
 	} {
 		if !strings.Contains(out, want) {
@@ -339,4 +388,155 @@ func TestLogStartupQuietDefaults(t *testing.T) {
 	if out != "" {
 		t.Errorf("expected no startup logging, got:\n%s", out)
 	}
+}
+
+type otlpCollector struct {
+	mu      sync.Mutex
+	metrics []*metricspb.ExportMetricsServiceRequest
+	logs    []*logspb.ExportLogsServiceRequest
+	traces  []*tracepb.ExportTraceServiceRequest
+}
+
+type otlpMetricsServer struct {
+	metricspb.UnimplementedMetricsServiceServer
+	collector *otlpCollector
+}
+
+func (s *otlpMetricsServer) Export(_ context.Context, req *metricspb.ExportMetricsServiceRequest) (*metricspb.ExportMetricsServiceResponse, error) {
+	s.collector.mu.Lock()
+	s.collector.metrics = append(s.collector.metrics, req)
+	s.collector.mu.Unlock()
+	return &metricspb.ExportMetricsServiceResponse{}, nil
+}
+
+type otlpLogsServer struct {
+	logspb.UnimplementedLogsServiceServer
+	collector *otlpCollector
+}
+
+func (s *otlpLogsServer) Export(_ context.Context, req *logspb.ExportLogsServiceRequest) (*logspb.ExportLogsServiceResponse, error) {
+	s.collector.mu.Lock()
+	s.collector.logs = append(s.collector.logs, req)
+	s.collector.mu.Unlock()
+	return &logspb.ExportLogsServiceResponse{}, nil
+}
+
+type otlpTracesServer struct {
+	tracepb.UnimplementedTraceServiceServer
+	collector *otlpCollector
+}
+
+func (s *otlpTracesServer) Export(_ context.Context, req *tracepb.ExportTraceServiceRequest) (*tracepb.ExportTraceServiceResponse, error) {
+	s.collector.mu.Lock()
+	s.collector.traces = append(s.collector.traces, req)
+	s.collector.mu.Unlock()
+	return &tracepb.ExportTraceServiceResponse{}, nil
+}
+
+func startOTLPCollector(t *testing.T) (string, *otlpCollector) {
+	t.Helper()
+	var lc net.ListenConfig
+	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	collector := &otlpCollector{}
+	srv := grpc.NewServer()
+	metricspb.RegisterMetricsServiceServer(srv, &otlpMetricsServer{collector: collector})
+	logspb.RegisterLogsServiceServer(srv, &otlpLogsServer{collector: collector})
+	tracepb.RegisterTraceServiceServer(srv, &otlpTracesServer{collector: collector})
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(func() {
+		srv.Stop()
+		_ = lis.Close()
+	})
+	return lis.Addr().String(), collector
+}
+
+func TestObservabilityPipeline(t *testing.T) {
+	endpoint, collector := startOTLPCollector(t)
+	cfg := testConfig()
+	cfg.OTel.Enabled = true
+	cfg.OTel.ServiceName = "fullstack-test"
+	cfg.OTel.Endpoint = endpoint
+	cfg.OTel.ExportInterval = 100 * time.Millisecond
+	cfg.OTel.Insecure = true
+
+	app, closeDeps, err := newApp(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("newApp: %v", err)
+	}
+	w := zhtest.Serve(app, zhtest.NewRequest(http.MethodGet, "/api/csrf").Build())
+	zhtest.AssertWith(t, w).IsSuccess()
+	if closeDeps == nil {
+		t.Fatal("expected closer")
+	}
+	if err := closeDeps(); err != nil {
+		t.Fatalf("close dependencies: %v", err)
+	}
+
+	collector.mu.Lock()
+	defer collector.mu.Unlock()
+
+	instanceIDs := make(map[string]bool)
+	spanTraceIDs := make(map[string]bool)
+	for _, req := range collector.traces {
+		for _, rs := range req.ResourceSpans {
+			instanceIDs[instanceIDFrom(rs.Resource.GetAttributes())] = true
+			for _, ss := range rs.ScopeSpans {
+				for _, span := range ss.Spans {
+					spanTraceIDs[string(span.TraceId)] = true
+				}
+			}
+		}
+	}
+	if len(spanTraceIDs) == 0 {
+		t.Fatal("expected exported trace")
+	}
+
+	metricNames := make(map[string]bool)
+	for _, req := range collector.metrics {
+		for _, rm := range req.ResourceMetrics {
+			instanceIDs[instanceIDFrom(rm.Resource.GetAttributes())] = true
+			for _, sm := range rm.ScopeMetrics {
+				for _, m := range sm.Metrics {
+					metricNames[m.Name] = true
+				}
+			}
+		}
+	}
+	if !metricNames["http.server.request.duration"] {
+		t.Fatalf("exported metrics = %v, want http.server.request.duration", metricNames)
+	}
+
+	correlatedLog := false
+	for _, req := range collector.logs {
+		for _, rl := range req.ResourceLogs {
+			instanceIDs[instanceIDFrom(rl.Resource.GetAttributes())] = true
+			for _, sl := range rl.ScopeLogs {
+				for _, record := range sl.LogRecords {
+					if spanTraceIDs[string(record.TraceId)] {
+						correlatedLog = true
+					}
+				}
+			}
+		}
+	}
+	if !correlatedLog {
+		t.Fatal("expected exported log record correlated with exported trace")
+	}
+
+	wantInstanceID := instanceID()
+	if len(instanceIDs) != 1 || !instanceIDs[wantInstanceID] {
+		t.Fatalf("exported service.instance.id values = %v, want only %q", instanceIDs, wantInstanceID)
+	}
+}
+
+func instanceIDFrom(attrs []*commonpb.KeyValue) string {
+	for _, attr := range attrs {
+		if attr.Key == "service.instance.id" {
+			return attr.Value.GetStringValue()
+		}
+	}
+	return ""
 }

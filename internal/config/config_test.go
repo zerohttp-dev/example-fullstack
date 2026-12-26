@@ -24,8 +24,8 @@ func clearEnv(t *testing.T) {
 		"AUTH_JWT_SECRET", "AUTH_CSRF_KEY", "AUTH_ACCESS_TOKEN_TTL",
 		"AUTH_REFRESH_TOKEN_TTL",
 		"REDIS_URL", "REDIS_KEY_PREFIX", "MONGO_URL", "MONGO_DATABASE",
-		"METRICS_ENABLED", "METRICS_ADDR",
-		"TRACER_ENABLED", "TRACER_SERVICE_NAME", "TRACER_ENDPOINT", "TRACER_INSECURE",
+		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
+		"OTEL_EXPORT_INTERVAL", "OTEL_INSECURE",
 		"RATE_LIMIT_PUBLIC_RATE", "RATE_LIMIT_PUBLIC_WINDOW",
 		"RATE_LIMIT_AUTH_RATE", "RATE_LIMIT_AUTH_WINDOW",
 		"PPROF_ENABLED", "PPROF_USERNAME", "PPROF_PASSWORD",
@@ -91,14 +91,13 @@ func TestLoadDevelopmentDefaults(t *testing.T) {
 	if cfg.MongoURL != "" || cfg.MongoDatabase != DefaultMongoDatabase {
 		t.Errorf("Mongo = %q/%q, want empty/%q", cfg.MongoURL, cfg.MongoDatabase, DefaultMongoDatabase)
 	}
-	if !cfg.MetricsEnabled || cfg.MetricsAddr != DefaultMetricsAddr {
-		t.Errorf("Metrics = %v/%q, want true/%q", cfg.MetricsEnabled, cfg.MetricsAddr, DefaultMetricsAddr)
-	}
-	if cfg.TracerEnabled || cfg.TracerInsecure ||
-		cfg.TracerServiceName != DefaultTracerServiceName || cfg.TracerEndpoint != DefaultTracerEndpoint {
-		t.Errorf("Tracer = %v/%v/%q/%q, want false/false/%q/%q",
-			cfg.TracerEnabled, cfg.TracerInsecure, cfg.TracerServiceName, cfg.TracerEndpoint,
-			DefaultTracerServiceName, DefaultTracerEndpoint)
+	if cfg.OTel.Enabled || cfg.OTel.Insecure ||
+		cfg.OTel.ServiceName != DefaultOTelService || cfg.OTel.Protocol != DefaultOTelProtocol ||
+		cfg.OTel.Endpoint != DefaultOTelEndpoint || cfg.OTel.ExportInterval != DefaultOTelExportInterval {
+		t.Errorf("OTel = %v/%v/%q/%q/%q/%v, want false/false/%q/%q/%q/%v",
+			cfg.OTel.Enabled, cfg.OTel.Insecure, cfg.OTel.ServiceName, cfg.OTel.Protocol,
+			cfg.OTel.Endpoint, cfg.OTel.ExportInterval,
+			DefaultOTelService, DefaultOTelProtocol, DefaultOTelEndpoint, DefaultOTelExportInterval)
 	}
 	if !cfg.CompressEnabled {
 		t.Error("CompressEnabled = false, want true by default")
@@ -295,11 +294,12 @@ func TestLoadProxyAndRedis(t *testing.T) {
 	t.Setenv(envName("REDIS_KEY_PREFIX"), "test:")
 	t.Setenv(envName("MONGO_URL"), "mongodb://localhost:27017/?replicaSet=rs0")
 	t.Setenv(envName("MONGO_DATABASE"), "testdb")
-	t.Setenv(envName("METRICS_ADDR"), "127.0.0.1:9091")
-	t.Setenv(envName("TRACER_ENABLED"), "true")
-	t.Setenv(envName("TRACER_SERVICE_NAME"), "profile-service")
-	t.Setenv(envName("TRACER_ENDPOINT"), "collector:4317")
-	t.Setenv(envName("TRACER_INSECURE"), "false")
+	t.Setenv(envName("OTEL_ENABLED"), "true")
+	t.Setenv(envName("OTEL_SERVICE_NAME"), "profile-service")
+	t.Setenv(envName("OTEL_PROTOCOL"), "http")
+	t.Setenv(envName("OTEL_ENDPOINT"), "collector:4317")
+	t.Setenv(envName("OTEL_EXPORT_INTERVAL"), "15s")
+	t.Setenv(envName("OTEL_INSECURE"), "false")
 	t.Setenv(envName("RATE_LIMIT_PUBLIC_RATE"), "10")
 	t.Setenv(envName("RATE_LIMIT_AUTH_RATE"), "3")
 	t.Setenv(envName("PPROF_ENABLED"), "true")
@@ -323,13 +323,12 @@ func TestLoadProxyAndRedis(t *testing.T) {
 	if cfg.MongoURL != "mongodb://localhost:27017/?replicaSet=rs0" || cfg.MongoDatabase != "testdb" {
 		t.Errorf("Mongo = %q/%q", cfg.MongoURL, cfg.MongoDatabase)
 	}
-	if cfg.MetricsAddr != "127.0.0.1:9091" {
-		t.Errorf("MetricsAddr = %q", cfg.MetricsAddr)
-	}
-	if !cfg.TracerEnabled || cfg.TracerInsecure ||
-		cfg.TracerServiceName != "profile-service" || cfg.TracerEndpoint != "collector:4317" {
-		t.Errorf("Tracer = %v/%v/%q/%q",
-			cfg.TracerEnabled, cfg.TracerInsecure, cfg.TracerServiceName, cfg.TracerEndpoint)
+	if !cfg.OTel.Enabled || cfg.OTel.Insecure ||
+		cfg.OTel.ServiceName != "profile-service" || cfg.OTel.Protocol != "http" ||
+		cfg.OTel.Endpoint != "collector:4317" || cfg.OTel.ExportInterval != 15*time.Second {
+		t.Errorf("OTel = %v/%v/%q/%q/%q/%v",
+			cfg.OTel.Enabled, cfg.OTel.Insecure, cfg.OTel.ServiceName, cfg.OTel.Protocol,
+			cfg.OTel.Endpoint, cfg.OTel.ExportInterval)
 	}
 	if cfg.RateLimitPublicRate != 10 || cfg.RateLimitAuthRate != 3 {
 		t.Errorf("RateLimit = %d/%d", cfg.RateLimitPublicRate, cfg.RateLimitAuthRate)
@@ -364,13 +363,12 @@ key_prefix = "file:"
 url = "mongodb://localhost:27017/?replicaSet=rs0"
 database = "filedb"
 
-[metrics]
-addr = "127.0.0.1:9092"
-
-[tracer]
+[otel]
 enabled = true
 service_name = "file-service"
+protocol = "http"
 endpoint = "file-collector:4317"
+export_interval = "20s"
 insecure = false
 
 [rate_limit]
@@ -413,11 +411,12 @@ password = "filepass"
 	if cfg.CompressEnabled {
 		t.Error("CompressEnabled = true, want false from the file")
 	}
-	if cfg.MetricsAddr != "127.0.0.1:9092" {
-		t.Errorf("MetricsAddr = %q", cfg.MetricsAddr)
-	}
-	if !cfg.TracerEnabled || cfg.TracerInsecure || cfg.TracerEndpoint != "file-collector:4317" {
-		t.Errorf("Tracer = %v/%v/%q", cfg.TracerEnabled, cfg.TracerInsecure, cfg.TracerEndpoint)
+	if !cfg.OTel.Enabled || cfg.OTel.Insecure ||
+		cfg.OTel.ServiceName != "file-service" || cfg.OTel.Protocol != "http" ||
+		cfg.OTel.Endpoint != "file-collector:4317" || cfg.OTel.ExportInterval != 20*time.Second {
+		t.Errorf("OTel = %v/%v/%q/%q/%q/%v",
+			cfg.OTel.Enabled, cfg.OTel.Insecure, cfg.OTel.ServiceName, cfg.OTel.Protocol,
+			cfg.OTel.Endpoint, cfg.OTel.ExportInterval)
 	}
 	if cfg.RateLimitPublicRate != 42 || cfg.RateLimitPublicWindow != 2*time.Minute ||
 		cfg.RateLimitAuthRate != 7 || cfg.RateLimitAuthWindow != 30*time.Second {

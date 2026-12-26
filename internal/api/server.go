@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -49,8 +50,20 @@ type Options struct {
 	// with the demo account in development mode.
 	DataStore store.DataStore
 
+	// Logger is the structured application logger. Nil uses zerohttp's default.
+	Logger *slog.Logger
+
 	// Tracer enables OpenTelemetry tracing when non-nil.
 	Tracer trace.Tracer
+
+	// MetricsObserver enables OpenTelemetry HTTP metrics when non-nil.
+	MetricsObserver metrics.RequestObserver
+
+	// MetricsRegistry carries middleware-specific metrics that still use the
+	// zerohttp metrics registry API. When set, request contexts receive the
+	// registry so those middleware metrics flow through the same OTLP
+	// pipeline as the HTTP observer.
+	MetricsRegistry metrics.Registry
 
 	// RedisPing checks the Redis connection for the readiness probe. Nil skips
 	// the check, which is the case when Redis is not configured.
@@ -112,9 +125,12 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 		}
 	}
 
-	metricsAddr := cfg.MetricsAddr
-	if metricsAddr == "" {
-		metricsAddr = config.DefaultMetricsAddr
+	// Metrics are observer-only: no Prometheus registry or /metrics server is
+	// created, and the middleware is active only when an OTel observer is set.
+	metricsCfg := metrics.Config{
+		Enabled:       new(opts.MetricsObserver != nil),
+		Observer:      opts.MetricsObserver,
+		ExcludedPaths: []string{"/livez", "/readyz", "/startupz"},
 	}
 
 	appCfg := zh.Config{
@@ -129,12 +145,10 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 			}
 			return httpx.CacheControlNoCache
 		},
-		Metrics: metrics.Config{
-			Enabled:       new(cfg.MetricsEnabled),
-			Endpoint:      "/metrics",
-			ServerAddr:    new(metricsAddr),
-			ExcludedPaths: []string{"/livez", "/readyz", "/startupz"},
-		},
+		Metrics: metricsCfg,
+	}
+	if opts.Logger != nil {
+		appCfg.Logger = opts.Logger
 	}
 	if opts.Tracer != nil {
 		appCfg.Tracer = tracer.Config{TracerField: opts.Tracer}
@@ -146,6 +160,9 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 	// everything below it. Tracing is installed by zh.New from Config.Tracer.
 	// API responses are explicitly uncacheable; static files use
 	// Config.StaticCacheControl above.
+	if opts.MetricsRegistry != nil {
+		app.Use(withMetricsRegistry(opts.MetricsRegistry))
+	}
 	if cfg.CompressEnabled {
 		app.Use(compress.New())
 	}
@@ -367,6 +384,17 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 	})
 
 	return app, doc, nil
+}
+
+// withMetricsRegistry puts the zerohttp metrics registry into request
+// contexts so middleware-specific metrics are recorded through the OTel
+// registry adapter. Standard HTTP metrics come from the OTel observer.
+func withMetricsRegistry(reg metrics.Registry) zh.MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(metrics.WithRegistry(r.Context(), reg)))
+		})
+	}
 }
 
 // seed fills the store with a demo account the Login page suggests. It is

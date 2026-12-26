@@ -16,9 +16,13 @@ func TestNewDependenciesWithoutRedisOrMongo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newDependencies: %v", err)
 	}
+	if opts.Logger == nil {
+		t.Fatal("opts.Logger is nil, want JSON logger")
+	}
 	if opts.Revocation != nil || opts.RateLimitStore != nil ||
-		opts.PublicRateLimitStore != nil || opts.DataStore != nil || opts.Tracer != nil {
-		t.Fatalf("opts = %+v, want nil stores", opts)
+		opts.PublicRateLimitStore != nil || opts.DataStore != nil || opts.Tracer != nil ||
+		opts.MetricsObserver != nil || opts.MetricsRegistry != nil {
+		t.Fatalf("opts = %+v, want nil stores and no exporters", opts)
 	}
 	if closeFn != nil {
 		t.Fatal("closeFn is non-nil without Redis, MongoDB, or tracing")
