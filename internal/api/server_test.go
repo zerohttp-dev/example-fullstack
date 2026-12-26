@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 
@@ -697,4 +700,17 @@ type unavailableDataStore struct {
 
 func (unavailableDataStore) Ping(context.Context) error {
 	return errors.New("store unavailable")
+}
+
+func TestNewWithObservabilityOptions(t *testing.T) {
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	h := newServerWithOptions(t, testConfig(), api.Options{
+		Logger:          logger,
+		MetricsRegistry: metrics.NewRegistry(),
+	})
+
+	w := zhtest.Serve(h, zhtest.NewRequest(http.MethodGet, "/api/csrf").Build())
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /api/csrf status = %d, want 200", w.Code)
+	}
 }
