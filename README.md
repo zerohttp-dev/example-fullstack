@@ -53,7 +53,7 @@ Compose v2.
 
 ## Quick start
 
-```bash
+```shell
 make run           # installs SPA deps on first run, API on :8080
 make web-dev       # SPA on :5173, proxies /api
 ```
@@ -63,14 +63,14 @@ The demo account is seeded only in development mode.
 
 ### Production-style local run
 
-```bash
+```shell
 make build
 ./bin/server        # http://localhost:8080
 ```
 
 ### Docker
 
-```bash
+```shell
 make docker-build
 make docker-run
 ```
@@ -85,7 +85,7 @@ the demo. For a real deployment, provide `FULLSTACK_AUTH_JWT_SECRET` and `FULLST
 single-member replica set), Redis, and Grafana LGTM for logs, metrics, and
 traces:
 
-```bash
+```shell
 make compose-up
 ```
 
@@ -241,7 +241,7 @@ Problem Details. The OpenAPI document declares both schemes.
 `cmd/genclient` builds the API and generates the typed client from its OpenAPI
 document under `web/src/api`. Regenerate it after changing a handler or model:
 
-```bash
+```shell
 make client
 make client-check   # exits non-zero when the committed client is stale
 ```
@@ -256,7 +256,7 @@ The TypeScript runtime is source-only and not published to npm. `npm ci` runs
 the zerohttp module pinned in `go.mod` and compiles it into `node_modules`.
 Go is therefore required before installing the frontend.
 
-## Layout
+## Project layout
 
 ```
 .
@@ -336,4 +336,4 @@ Point the dev proxy elsewhere with `API_URL=http://localhost:9000 npm run dev`.
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT License - see [LICENSE](LICENSE) for details.
