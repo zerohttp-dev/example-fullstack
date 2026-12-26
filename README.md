@@ -215,9 +215,8 @@ Problem Details. The OpenAPI document declares both schemes.
 
 ## TypeScript client
 
-`cmd/genclient` builds the API, fetches `/api/openapi.json`, and writes the
-typed client under `web/src/api`. Regenerate it after changing a handler or
-model:
+`cmd/genclient` builds the API and generates the typed client from its OpenAPI
+document under `web/src/api`. Regenerate it after changing a handler or model:
 
 ```bash
 make client

@@ -62,6 +62,7 @@ export class Client {
       headers,
       body: jsonBody(body),
       signal: options?.signal,
+      security: [],
       errorDecoder: Errors.loginErrorDecoder,
     }
     return this.http.requestJSON<Models.UserResponse>(request)
@@ -83,6 +84,7 @@ export class Client {
       path: "/api/auth/logout",
       headers,
       signal: options?.signal,
+      security: [],
       errorDecoder: Errors.logoutErrorDecoder,
     }
     await this.http.requestNoContent(request)
@@ -104,6 +106,7 @@ export class Client {
       path: "/api/auth/refresh",
       headers,
       signal: options?.signal,
+      security: [],
       errorDecoder: Errors.refreshErrorDecoder,
     }
     await this.http.requestNoContent(request)
@@ -130,6 +133,7 @@ export class Client {
       headers,
       body: jsonBody(body),
       signal: options?.signal,
+      security: [],
       errorDecoder: Errors.registerErrorDecoder,
     }
     return this.http.requestJSON<Models.UserResponse>(request)
@@ -149,6 +153,7 @@ export class Client {
       path: "/api/csrf",
       headers,
       signal: options?.signal,
+      security: [],
       errorDecoder: Errors.csrfTokenErrorDecoder,
     }
     return this.http.requestJSON<Models.TokenResponse>(request)

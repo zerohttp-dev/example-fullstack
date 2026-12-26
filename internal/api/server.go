@@ -68,8 +68,22 @@ func New(cfg config.Config) (*zh.Server, error) {
 // server without opening a listener. main passes Redis-backed stores when
 // Redis is configured.
 func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
+	app, _, err := build(cfg, opts)
+	return app, err
+}
+
+// Document returns the OpenAPI document the application serves. It builds the
+// same server as New, so callers such as code generators see exactly the
+// document the server publishes.
+func Document(cfg config.Config) (*openapi.Document, error) {
+	_, doc, err := build(cfg, Options{})
+	return doc, err
+}
+
+// build wires the application and collects the OpenAPI document it serves.
+func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, error) {
 	if cfg.PprofEnabled && (cfg.PprofUsername == "") != (cfg.PprofPassword == "") {
-		return nil, errors.New("api: pprof username and password must be set together")
+		return nil, nil, errors.New("api: pprof username and password must be set together")
 	}
 
 	securityHeaders := securityheaders.Config{
@@ -189,7 +203,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 	}
 	if cfg.DevMode {
 		if err := seed(context.Background(), data); err != nil {
-			return nil, fmt.Errorf("seed demo data: %w", err)
+			return nil, nil, fmt.Errorf("seed demo data: %w", err)
 		}
 	}
 
@@ -308,7 +322,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 		}
 	}
 
-	_, err := openapi.Collect(app, openapi.Config{
+	doc, err := openapi.Collect(app, openapi.Config{
 		Info: openapi.Info{
 			Title: config.AppName,
 			Description: "A full-stack starter with a Solid SPA and a zerohttp JSON API. " +
@@ -341,7 +355,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 		ServeDocument: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("collect openapi: %w", err)
+		return nil, nil, fmt.Errorf("collect openapi: %w", err)
 	}
 
 	// The SPA. Static() claims GET /, so it is registered last. Prefix matching
@@ -352,7 +366,7 @@ func NewWithOptions(cfg config.Config, opts Options) (*zh.Server, error) {
 		APIPrefixes: []string{"/api/", "/assets/"},
 	})
 
-	return app, nil
+	return app, doc, nil
 }
 
 // seed fills the store with a demo account the Login page suggests. It is
