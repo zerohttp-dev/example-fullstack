@@ -161,7 +161,7 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 	// API responses are explicitly uncacheable; static files use
 	// Config.StaticCacheControl above.
 	if opts.MetricsRegistry != nil {
-		app.Use(withMetricsRegistry(opts.MetricsRegistry))
+		app.Use(metrics.RegistryMiddleware(opts.MetricsRegistry))
 	}
 	if cfg.CompressEnabled {
 		app.Use(compress.New())
@@ -384,17 +384,6 @@ func build(cfg config.Config, opts Options) (*zh.Server, *openapi.Document, erro
 	})
 
 	return app, doc, nil
-}
-
-// withMetricsRegistry puts the zerohttp metrics registry into request
-// contexts so middleware-specific metrics are recorded through the OTel
-// registry adapter. Standard HTTP metrics come from the OTel observer.
-func withMetricsRegistry(reg metrics.Registry) zh.MiddlewareFunc {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(metrics.WithRegistry(r.Context(), reg)))
-		})
-	}
 }
 
 // seed fills the store with a demo account the Login page suggests. It is

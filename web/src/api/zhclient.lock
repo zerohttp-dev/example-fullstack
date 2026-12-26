@@ -1,6 +1,6 @@
 {
   "generator": "zhclient",
-  "version": "v2.10.0",
+  "version": "v2.11.0",
   "language": "ts",
   "openapi": "3.1.0",
   "specSha256": "b7544c7426a1515216213b32e6974bd56c206ea7422a9df6c2a020cadac9944c",
