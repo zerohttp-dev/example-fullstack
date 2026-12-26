@@ -52,11 +52,17 @@ function makeWritable(dir) {
 // just created in packageDir.
 function moduleRuntimeDir() {
   try {
-    const moduleDir = execFileSync("go", ["list", "-m", "-f", "{{.Dir}}", "go.zerohttp.dev/zerohttp/v2"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-    }).trim()
-    return path.join(moduleDir, "openapi", "clientgen", "tsclient")
+    // `go list -m` reports an empty Dir for a module that is not in the module
+    // cache yet, which is the case on a fresh CI checkout. `go mod download
+    // -json` fetches the module and reports the extracted directory in one step.
+    const info = JSON.parse(
+      execFileSync("go", ["mod", "download", "-json", "go.zerohttp.dev/zerohttp/v2"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }),
+    )
+    if (info.Error || !info.Dir) return ""
+    return path.join(info.Dir, "openapi", "clientgen", "tsclient")
   } catch {
     return ""
   }
