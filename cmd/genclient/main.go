@@ -74,11 +74,12 @@ func clientgenVersion() string {
 // and variables.
 func document() (*openapi.Document, error) {
 	cfg := config.Config{
-		Addr:                  config.DefaultAddr,
+		BindAddr:              config.DefaultBindAddr,
 		JWTSecret:             config.DevelopmentJWTSecret,
 		CSRFKey:               config.DevelopmentCSRFKey,
 		AccessTokenTTL:        config.DefaultAccessTokenTTL,
 		RefreshTokenTTL:       config.DefaultRefreshTokenTTL,
+		MaxRequestBodyBytes:   config.DefaultMaxRequestBodyBytes,
 		RateLimitPublicRate:   config.DefaultPublicRateLimit,
 		RateLimitPublicWindow: config.DefaultRateWindow,
 		RateLimitAuthRate:     config.DefaultAuthRateLimit,

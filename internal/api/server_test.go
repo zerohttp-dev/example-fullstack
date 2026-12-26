@@ -47,14 +47,15 @@ const csrfHeader = httpx.HeaderXCSRFToken
 
 func testConfig() config.Config {
 	return config.Config{
-		Addr:            "localhost:0",
-		JWTSecret:       config.DevelopmentJWTSecret,
-		CSRFKey:         config.DevelopmentCSRFKey,
-		AccessTokenTTL:  config.DefaultAccessTokenTTL,
-		RefreshTokenTTL: config.DefaultRefreshTokenTTL,
-		SecureCookies:   false,
-		DevMode:         true,
-		CompressEnabled: true,
+		BindAddr:            "localhost:0",
+		JWTSecret:           config.DevelopmentJWTSecret,
+		CSRFKey:             config.DevelopmentCSRFKey,
+		AccessTokenTTL:      config.DefaultAccessTokenTTL,
+		RefreshTokenTTL:     config.DefaultRefreshTokenTTL,
+		SecureCookies:       false,
+		DevMode:             true,
+		CompressEnabled:     true,
+		MaxRequestBodyBytes: config.DefaultMaxRequestBodyBytes,
 	}
 }
 
@@ -154,6 +155,28 @@ func TestHealthEndpoints(t *testing.T) {
 		if got := w.Body.String(); got != "ok" {
 			t.Errorf("%s body = %q, want %q", path, got, "ok")
 		}
+	}
+}
+
+func TestRequestBodySizeLimitIsConfigurable(t *testing.T) {
+	body := map[string]string{"email": "demo@example.com", "password": "wrong-password"}
+
+	cfg := testConfig()
+	cfg.MaxRequestBodyBytes = 8
+	c := newClientWithHandler(t, newServer(t, cfg))
+	c.bootstrapCSRF()
+	w := c.do(http.MethodPost, "/api/auth/login", body, map[string]string{csrfHeader: c.csrf})
+	if w.Code != http.StatusBadRequest && w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status with 8-byte limit = %d, want 400 or 413", w.Code)
+	}
+
+	cfg = testConfig()
+	cfg.MaxRequestBodyBytes = 1024
+	c = newClientWithHandler(t, newServer(t, cfg))
+	c.bootstrapCSRF()
+	w = c.do(http.MethodPost, "/api/auth/login", body, map[string]string{csrfHeader: c.csrf})
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("status with 1 KiB limit = %d, want 401", w.Code)
 	}
 }
 

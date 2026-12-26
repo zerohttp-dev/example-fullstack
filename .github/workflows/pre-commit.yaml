@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   pre-commit:
+    name: pre-commit
     runs-on: ubuntu-latest
     steps:
       - name: Fetch Repository

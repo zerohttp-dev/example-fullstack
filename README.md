@@ -101,12 +101,12 @@ overriding it. Copy [`config.example.toml`](config.example.toml) to
 `config.toml`, or pass `--config path/to/config.toml` (or set `FULLSTACK_CONFIG`).
 Priority is flags > env > file > defaults. Environment variables use the
 `FULLSTACK_` prefix and the dotted TOML path with dots replaced by underscores,
-for example `FULLSTACK_SERVER_ADDR` for `server.addr`.
+for example `FULLSTACK_SERVER_BIND_ADDR` for `server.bind_addr`.
 
 | Variable | TOML key | Default | Description |
 |---|---|---|---|
-| `FULLSTACK_SERVER_ADDR` | `server.addr` | `localhost:8080` | Listen address. Use `0.0.0.0:8080` in a container. |
-| `FULLSTACK_SERVER_DEV_MODE` | `server.dev_mode` | loopback `FULLSTACK_SERVER_ADDR`: `true`, else `false` | Use development secrets and seed the demo account. |
+| `FULLSTACK_SERVER_BIND_ADDR` | `server.bind_addr` | `localhost:8080` | Listen address. Use `0.0.0.0:8080` in a container. |
+| `FULLSTACK_SERVER_DEV_MODE` | `server.dev_mode` | loopback `FULLSTACK_SERVER_BIND_ADDR`: `true`, else `false` | Use development secrets and seed the demo account. |
 | `FULLSTACK_AUTH_JWT_SECRET` | `auth.jwt_secret` | development value in dev | HS256 signing key, 32+ bytes. Required outside dev; the dev value is rejected. |
 | `FULLSTACK_AUTH_CSRF_KEY` | `auth.csrf_key` | development value in dev | CSRF HMAC key, 32+ bytes. Required outside dev; the dev value is rejected. |
 | `FULLSTACK_AUTH_ACCESS_TOKEN_TTL` | `auth.access_token_ttl` | `15m` | Access token lifetime. |
@@ -114,6 +114,7 @@ for example `FULLSTACK_SERVER_ADDR` for `server.addr`.
 | `FULLSTACK_SERVER_SECURE_COOKIES` | `server.secure_cookies` | `true` outside dev | Set the `Secure` cookie flag. Keep on behind HTTPS. |
 | `FULLSTACK_SERVER_TRUST_PROXY_HEADERS` | `server.trust_proxy_headers` | `false` | Key credential limits by the first `X-Forwarded-For` address. Only behind a trusted proxy. |
 | `FULLSTACK_SERVER_COMPRESS_ENABLED` | `server.compress_enabled` | `true` | Compress responses. Set `false` when a load balancer or reverse proxy already compresses. |
+| `FULLSTACK_SERVER_MAX_REQUEST_BODY_BYTES` | `server.max_request_body_bytes` | `1048576` | Maximum request body size in bytes. |
 | `FULLSTACK_REDIS_URL` | `redis.url` | none | Enable Redis-backed revocation and rate limiting. Startup fails if Redis is unreachable. |
 | `FULLSTACK_REDIS_KEY_PREFIX` | `redis.key_prefix` | `zerohttp-example-fullstack:` | Prefix for Redis keys. |
 | `FULLSTACK_MONGO_URL` | `mongo.url` | none | Use MongoDB for users and notes instead of the in-memory store. Startup fails if MongoDB is unreachable. Needs a replica set. |
@@ -132,7 +133,7 @@ for example `FULLSTACK_SERVER_ADDR` for `server.addr`.
 | `FULLSTACK_PPROF_USERNAME` | `pprof.username` | `pprof` | pprof basic auth username. |
 | `FULLSTACK_PPROF_PASSWORD` | `pprof.password` | generated | pprof basic auth password; auto-generated when empty. |
 
-`FULLSTACK_SERVER_DEV_MODE` is inferred from `FULLSTACK_SERVER_ADDR`: loopback addresses get the development
+`FULLSTACK_SERVER_DEV_MODE` is inferred from `FULLSTACK_SERVER_BIND_ADDR`: loopback addresses get the development
 secrets and demo user; other addresses, including the container's `0.0.0.0`,
 require real secrets. The variable and `server.dev_mode` override the inference
 both ways.
