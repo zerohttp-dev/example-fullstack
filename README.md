@@ -34,10 +34,10 @@ with your domain.
   `FULLSTACK_REDIS_URL` both are shared across instances.
 - **Health checks.** Kubernetes-style `/livez`, `/readyz`, and `/startupz`
   probes. Readiness pings MongoDB and Redis when configured.
-- **Observability.** Prometheus metrics on a loopback-only listener,
-  OpenTelemetry tracing over OTLP/gRPC when `FULLSTACK_TRACER_ENABLED=true`, and optional
-  Go runtime profiling at `/debug/pprof` with basic auth and a loopback-only
-  IP allowlist.
+- **Observability.** Structured JSON logs with `trace_id` and `span_id`
+  correlation, optional OpenTelemetry logs, HTTP RED metrics, and traces over
+  OTLP, and optional Go runtime profiling at `/debug/pprof` with basic auth
+  and a loopback-only IP allowlist.
 - **MongoDB persistence.** With `FULLSTACK_MONGO_URL`, users and notes live in MongoDB.
   Without it, the bundled in-memory store keeps the demo zero-dependency.
 - **Optional Redis.** `FULLSTACK_REDIS_URL` shares refresh-token revocation and rate
@@ -82,11 +82,17 @@ It fails closed: the bundled `config.docker.toml` listens on `0.0.0.0:8080`,
 which disables development mode, so `make docker-run` sets `FULLSTACK_SERVER_DEV_MODE=true` for
 the demo. For a real deployment, provide `FULLSTACK_AUTH_JWT_SECRET` and `FULLSTACK_AUTH_CSRF_KEY`, and keep
 `FULLSTACK_SERVER_SECURE_COOKIES=true` behind HTTPS. The compose stack adds MongoDB (a
-single-member replica set), Redis, and a Jaeger collector for tracing:
+single-member replica set), Redis, and Grafana LGTM for logs, metrics, and
+traces:
 
 ```bash
 make compose-up
 ```
+
+Open http://localhost:3000 to view the provisioned RED metrics dashboard and
+explore logs and traces. The stack requires no login and links logs and metrics
+back to traces by `trace_id`. A named volume persists telemetry under `/data`;
+this stack is intended for local development and demos.
 
 ## Configuration
 
@@ -112,12 +118,12 @@ for example `FULLSTACK_SERVER_ADDR` for `server.addr`.
 | `FULLSTACK_REDIS_KEY_PREFIX` | `redis.key_prefix` | `zerohttp-example-fullstack:` | Prefix for Redis keys. |
 | `FULLSTACK_MONGO_URL` | `mongo.url` | none | Use MongoDB for users and notes instead of the in-memory store. Startup fails if MongoDB is unreachable. Needs a replica set. |
 | `FULLSTACK_MONGO_DATABASE` | `mongo.database` | `zerohttp-example-fullstack` | MongoDB database name. |
-| `FULLSTACK_METRICS_ENABLED` | `metrics.enabled` | `true` | Serve Prometheus metrics on a separate listener. |
-| `FULLSTACK_METRICS_ADDR` | `metrics.addr` | `localhost:9090` | Metrics listener address. Keep it on loopback. |
-| `FULLSTACK_TRACER_ENABLED` | `tracer.enabled` | `false` | Export OpenTelemetry spans over OTLP/gRPC. |
-| `FULLSTACK_TRACER_SERVICE_NAME` | `tracer.service_name` | `fullstack` | OpenTelemetry service name. |
-| `FULLSTACK_TRACER_ENDPOINT` | `tracer.endpoint` | `localhost:4317` | OTLP/gRPC collector address. |
-| `FULLSTACK_TRACER_INSECURE` | `tracer.insecure` | `false` | TLS is on by default; set `true` only for a plaintext collector like the bundled Jaeger. |
+| `FULLSTACK_OTEL_ENABLED` | `otel.enabled` | `false` | Enable OpenTelemetry logs, metrics, and traces. |
+| `FULLSTACK_OTEL_SERVICE_NAME` | `otel.service_name` | `fullstack` | OpenTelemetry service name. |
+| `FULLSTACK_OTEL_PROTOCOL` | `otel.protocol` | `grpc` | OTLP transport (`grpc` or `http`). |
+| `FULLSTACK_OTEL_ENDPOINT` | `otel.endpoint` | `localhost:4317` | OTLP collector address. |
+| `FULLSTACK_OTEL_EXPORT_INTERVAL` | `otel.export_interval` | `5s` | Batch export interval for logs, metrics, and traces. |
+| `FULLSTACK_OTEL_INSECURE` | `otel.insecure` | `false` | Disable TLS for the OTLP connection. |
 | `FULLSTACK_RATE_LIMIT_PUBLIC_RATE` | `rate_limit.public_rate` | `600` | Requests per window to `/api/` per key. |
 | `FULLSTACK_RATE_LIMIT_PUBLIC_WINDOW` | `rate_limit.public_window` | `1m` | Window for the public tier. |
 | `FULLSTACK_RATE_LIMIT_AUTH_RATE` | `rate_limit.auth_rate` | `60` | Requests per window to credential endpoints. |
@@ -149,13 +155,32 @@ scoped to the owning user, so IDs cannot be read or changed across accounts.
 
 ### Observability
 
-Prometheus metrics are served from a dedicated listener (`FULLSTACK_METRICS_ADDR`,
-loopback by default) at `/metrics`, so the API port never exposes them. Health
-and probe endpoints are excluded from the metrics to keep labels clean.
+Logs are always written to stdout as JSON, with `trace_id` and `span_id` added
+when a request has an active span. When `otel.enabled` is true, the app also
+exports:
 
-With `FULLSTACK_TRACER_ENABLED=true`, requests are traced with OpenTelemetry and exported
-over OTLP/gRPC to `FULLSTACK_TRACER_ENDPOINT`. The compose stack runs Jaeger; its UI is at
-http://localhost:16686.
+- logs over OTLP/gRPC or OTLP/HTTP
+- standard OpenTelemetry HTTP server metrics over OTLP/gRPC or OTLP/HTTP,
+  including request duration, request and response body sizes, and active
+  requests
+- traces over OTLP/gRPC or OTLP/HTTP
+- middleware-specific metrics through the OpenTelemetry registry adapter, using
+  the same OTLP pipeline
+
+Logs, metrics, and traces share the configured export interval. When
+`otel.protocol` is `http`, use collector port `4318` instead of the gRPC
+default `4317`. Health and probe endpoints are excluded from the HTTP metrics
+to keep labels clean.
+
+The app does not expose a Prometheus `/metrics` endpoint. `compose.yaml` sends
+all three signals to Grafana LGTM, which includes an OpenTelemetry Collector,
+Prometheus, Tempo, Loki, and Grafana. The compose stack mounts a custom
+dashboard provisioning file so only the bundled classic RED metrics dashboard
+is loaded, hiding the image's JVM and native histogram dashboards. It shows
+request rate, error rate, latency, and exemplar trace links.
+
+The app adds `service.instance.id` (its hostname) to the OpenTelemetry resource
+so Prometheus populates the `instance` label the dashboard filters on.
 
 Profiling is off by default. With `FULLSTACK_PPROF_ENABLED=true`, `/debug/pprof` is
 served with basic auth and only accepts loopback clients (pprof's own default
@@ -205,8 +230,6 @@ That is fine for one instance; set `FULLSTACK_REDIS_URL` before scaling horizont
 | `GET` | `/startupz` | - | Startup check |
 | `GET` | `/api/openapi.json` | - | OpenAPI 3.1 document |
 
-`/metrics` is served on the metrics listener, not on the API port.
-
 Cookie-authenticated mutations send `X-CSRF-Token` from `GET /api/csrf`; the
 server rotates it in the same header. `Authorization: Bearer` requests skip
 CSRF because a cross-site form cannot set that header, and the JWT is still
@@ -246,6 +269,7 @@ Go is therefore required before installing the frontend.
 │   ├── config/         # TOML and environment configuration
 │   ├── models/         # internal models, DTOs, and conversions
 │   └── store/          # MongoDB and in-memory data stores
+├── grafana/provisioning/ # Grafana dashboard provisioning for compose
 └── web/                # Solid + Vite SPA
     ├── scripts/        # builds @zerohttp/client from the Go module
     ├── src/
@@ -275,7 +299,7 @@ SPA dependencies are missing.
 | `make lint` | golangci-lint and Biome |
 | `make cover-html` | Go coverage report |
 | `make docker-build` | Build the production image |
-| `make compose-up` | Run the app, MongoDB, Redis, and Jaeger |
+| `make compose-up` | Run the app, MongoDB, Redis, and Grafana LGTM |
 | `make compose-down` | Stop the compose stack |
 
 Point the dev proxy elsewhere with `API_URL=http://localhost:9000 npm run dev`.
@@ -291,10 +315,9 @@ Point the dev proxy elsewhere with `API_URL=http://localhost:9000 npm run dev`.
   `store.DataStore` interface, so a different database only needs a new
   implementation of that interface.
 - Set `FULLSTACK_REDIS_URL` before running more than one instance.
-- Keep `FULLSTACK_METRICS_ADDR` on loopback (the default); scrape it from a sidecar or
-  reverse proxy rather than publishing it.
-- Point `FULLSTACK_TRACER_ENDPOINT` at your collector and set `FULLSTACK_TRACER_INSECURE=false`
-  when it enforces TLS.
+- Set `FULLSTACK_OTEL_ENDPOINT` to your collector, keep TLS enabled with
+  `FULLSTACK_OTEL_INSECURE=false`, and set `FULLSTACK_OTEL_PROTOCOL=http` when
+  the collector uses OTLP/HTTP on port `4318`.
 - Review the rate limits; they are deliberately generous defaults, not tuned
   for your traffic.
 - Leave `FULLSTACK_PPROF_ENABLED` off in production unless you need profiling; if you do,

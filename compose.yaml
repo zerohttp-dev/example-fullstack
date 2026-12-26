@@ -33,15 +33,18 @@ services:
       timeout: 3s
       retries: 10
 
-  jaeger:
-    image: jaegertracing/jaeger:2.23.0
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
     restart: unless-stopped
     ports:
-      - "4317:4317"   # OTLP gRPC
-      - "4318:4318"   # OTLP HTTP
-      - "16686:16686" # Jaeger UI
+      - "3000:3000" # Grafana UI
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
     environment:
-      COLLECTOR_OTLP_ENABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana-dashboard-red-metrics-classic.json
+    volumes:
+      - lgtm-data:/data
+      - ./grafana/provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/grafana-dashboards.yaml:ro
 
   app:
     build: .
@@ -55,20 +58,22 @@ services:
       FULLSTACK_MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0&directConnection=true
       FULLSTACK_MONGO_DATABASE: zerohttp-example-fullstack
       FULLSTACK_REDIS_URL: redis://redis:6379/0
-      FULLSTACK_TRACER_ENABLED: "true"
-      FULLSTACK_TRACER_SERVICE_NAME: fullstack
-      FULLSTACK_TRACER_ENDPOINT: jaeger:4317
-      # The bundled collector speaks plaintext OTLP; TLS stays the default.
-      FULLSTACK_TRACER_INSECURE: "true"
+      # The LGTM stack listens for plaintext OTLP; TLS stays the default.
+      FULLSTACK_OTEL_ENABLED: "true"
+      FULLSTACK_OTEL_PROTOCOL: grpc
+      FULLSTACK_OTEL_ENDPOINT: lgtm:4317
+      FULLSTACK_OTEL_EXPORT_INTERVAL: 5s
+      FULLSTACK_OTEL_INSECURE: "true"
       FULLSTACK_CONFIG: /config.toml
     depends_on:
       mongo:
         condition: service_healthy
       redis:
         condition: service_healthy
-      jaeger:
+      lgtm:
         condition: service_started
 
 volumes:
+  lgtm-data:
   mongo-data:
   redis-data:

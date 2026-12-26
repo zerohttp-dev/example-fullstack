@@ -4,6 +4,7 @@
 
 [server]
 addr = "0.0.0.0:8080"
+shutdown_timeout = "30s"
 compress_enabled = true
 
 [auth]
@@ -16,11 +17,14 @@ key_prefix = "zerohttp-example-fullstack:"
 [mongo]
 database = "zerohttp-example-fullstack"
 
-[metrics]
-# The metrics listener stays on loopback inside the container; publish it from
-# compose only if you expose metrics deliberately.
-enabled = true
-addr = "localhost:9090"
+[otel]
+# Enabled by compose through FULLSTACK_OTEL_* environment variables.
+enabled = false
+service_name = "fullstack"
+protocol = "grpc"
+endpoint = "localhost:4317"
+export_interval = "5s"
+insecure = false
 
 [pprof]
 enabled = false

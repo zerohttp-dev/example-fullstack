@@ -13,7 +13,7 @@ import (
 )
 
 // AppName is the application name. It drives the environment prefix, the
-// config file search paths, the tracing service name, and the OpenAPI title.
+// config file search paths, the OpenTelemetry service name, and the OpenAPI title.
 const AppName = "fullstack"
 
 // ErrHelp is returned by Load when the user passes --help or -h.
@@ -47,6 +47,10 @@ type Config struct {
 	// compresses responses.
 	CompressEnabled bool
 
+	// ShutdownTimeout is how long the server waits for in-flight requests to
+	// finish after shutdown starts.
+	ShutdownTimeout time.Duration
+
 	// DevMode enables development conveniences: the committed development
 	// secrets and the seeded demo account. It defaults to true when Addr is a
 	// loopback address and false otherwise. Set FULLSTACK_SERVER_DEV_MODE or
@@ -72,24 +76,9 @@ type Config struct {
 	// MongoDatabase is the database name used with MongoURL.
 	MongoDatabase string
 
-	// MetricsEnabled enables Prometheus metrics. When enabled, an additional
-	// listener on MetricsAddr serves /metrics.
-	MetricsEnabled bool
-
-	// MetricsAddr is the address for the dedicated metrics listener.
-	MetricsAddr string
-
-	// TracerEnabled enables OpenTelemetry tracing exported over OTLP/gRPC.
-	TracerEnabled bool
-
-	// TracerServiceName is the service.name reported to the tracing backend.
-	TracerServiceName string
-
-	// TracerEndpoint is the OTLP/gRPC collector address.
-	TracerEndpoint string
-
-	// TracerInsecure disables TLS for the OTLP/gRPC connection.
-	TracerInsecure bool
+	// OTel holds OpenTelemetry export settings shared by logs, metrics, and
+	// traces.
+	OTel OTelConfig
 
 	// RateLimitPublicRate and RateLimitPublicWindow bound requests to /api/ per
 	// client key. Zero uses the default; a negative rate disables the public
@@ -116,18 +105,18 @@ type fileConfig struct {
 	Auth      authConfig      `mapstructure:"auth"`
 	Redis     redisConfig     `mapstructure:"redis"`
 	Mongo     mongoConfig     `mapstructure:"mongo"`
-	Metrics   metricsConfig   `mapstructure:"metrics"`
-	Tracer    tracerConfig    `mapstructure:"tracer"`
+	OTel      otelConfig      `mapstructure:"otel"`
 	RateLimit rateLimitConfig `mapstructure:"rate_limit"`
 	Pprof     pprofConfig     `mapstructure:"pprof"`
 }
 
 type serverConfig struct {
-	Addr              string `mapstructure:"addr" flag:"addr" usage:"HTTP server address"`
-	DevMode           bool   `mapstructure:"dev_mode" flag:"dev-mode" usage:"enable development mode"`
-	SecureCookies     bool   `mapstructure:"secure_cookies" flag:"secure-cookies" usage:"set the Secure flag on cookies"`
-	CompressEnabled   bool   `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses (disable when a proxy already does)"`
-	TrustProxyHeaders bool   `mapstructure:"trust_proxy_headers" flag:"trust-proxy-headers" usage:"key rate limits by X-Forwarded-For"`
+	Addr              string        `mapstructure:"addr" flag:"addr" usage:"HTTP server address"`
+	DevMode           bool          `mapstructure:"dev_mode" flag:"dev-mode" usage:"enable development mode"`
+	SecureCookies     bool          `mapstructure:"secure_cookies" flag:"secure-cookies" usage:"set the Secure flag on cookies"`
+	CompressEnabled   bool          `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses (disable when a proxy already does)"`
+	TrustProxyHeaders bool          `mapstructure:"trust_proxy_headers" flag:"trust-proxy-headers" usage:"key rate limits by X-Forwarded-For"`
+	ShutdownTimeout   time.Duration `mapstructure:"shutdown_timeout" flag:"shutdown-timeout" usage:"shutdown timeout"`
 }
 
 type authConfig struct {
@@ -147,16 +136,36 @@ type mongoConfig struct {
 	Database string `mapstructure:"database" flag:"mongo-database" usage:"MongoDB database name"`
 }
 
-type metricsConfig struct {
-	Enabled bool   `mapstructure:"enabled" flag:"metrics-enabled" usage:"enable Prometheus metrics"`
-	Addr    string `mapstructure:"addr" flag:"metrics-addr" usage:"dedicated metrics listener address"`
+// OTelConfig holds OpenTelemetry export settings shared by logs, metrics,
+// and traces.
+type OTelConfig struct {
+	// Enabled exports logs, metrics, and traces over OTLP.
+	Enabled bool
+
+	// ServiceName is the service.name reported with telemetry.
+	ServiceName string
+
+	// Protocol is the OTLP transport, "grpc" or "http".
+	Protocol string
+
+	// Endpoint is the OTLP collector address.
+	Endpoint string
+
+	// ExportInterval is how often batched logs, metrics, and traces are
+	// exported. Zero uses the SDK defaults for each signal.
+	ExportInterval time.Duration
+
+	// Insecure disables TLS for the OTLP connection.
+	Insecure bool
 }
 
-type tracerConfig struct {
-	Enabled     bool   `mapstructure:"enabled" flag:"tracer-enabled" usage:"enable OpenTelemetry tracing"`
-	ServiceName string `mapstructure:"service_name" flag:"tracer-service-name" usage:"OpenTelemetry service name"`
-	Endpoint    string `mapstructure:"endpoint" flag:"tracer-endpoint" usage:"OTLP/gRPC collector address"`
-	Insecure    bool   `mapstructure:"insecure" flag:"tracer-insecure" usage:"disable TLS for OTLP/gRPC"`
+type otelConfig struct {
+	Enabled        bool          `mapstructure:"enabled" flag:"otel-enabled" usage:"enable OpenTelemetry logs, metrics, and traces"`
+	ServiceName    string        `mapstructure:"service_name" flag:"otel-service-name" usage:"OpenTelemetry service name"`
+	Protocol       string        `mapstructure:"protocol" flag:"otel-protocol" usage:"OTLP protocol (grpc or http)"`
+	Endpoint       string        `mapstructure:"endpoint" flag:"otel-endpoint" usage:"OTLP collector address"`
+	ExportInterval time.Duration `mapstructure:"export_interval" flag:"otel-export-interval" usage:"telemetry export interval"`
+	Insecure       bool          `mapstructure:"insecure" flag:"otel-insecure" usage:"disable TLS for OTLP"`
 }
 
 type rateLimitConfig struct {
@@ -182,17 +191,19 @@ var (
 
 // Default token lifetimes and settings.
 const (
-	DefaultAddr              = "localhost:8080"
-	DefaultAccessTokenTTL    = 15 * time.Minute
-	DefaultRefreshTokenTTL   = 7 * 24 * time.Hour
-	DefaultRedisKeyPrefix    = "zerohttp-example-fullstack:"
-	DefaultMongoDatabase     = "zerohttp-example-fullstack"
-	DefaultMetricsAddr       = "localhost:9090"
-	DefaultTracerServiceName = AppName
-	DefaultTracerEndpoint    = "localhost:4317"
-	DefaultPublicRateLimit   = 600
-	DefaultAuthRateLimit     = 60
-	DefaultRateWindow        = time.Minute
+	DefaultAddr               = "localhost:8080"
+	DefaultShutdownTimeout    = 30 * time.Second
+	DefaultAccessTokenTTL     = 15 * time.Minute
+	DefaultRefreshTokenTTL    = 7 * 24 * time.Hour
+	DefaultRedisKeyPrefix     = "zerohttp-example-fullstack:"
+	DefaultMongoDatabase      = "zerohttp-example-fullstack"
+	DefaultOTelService        = AppName
+	DefaultOTelProtocol       = "grpc"
+	DefaultOTelEndpoint       = "localhost:4317"
+	DefaultOTelExportInterval = 5 * time.Second
+	DefaultPublicRateLimit    = 600
+	DefaultAuthRateLimit      = 60
+	DefaultRateWindow         = time.Minute
 )
 
 // Load reads configuration from a TOML file, environment variables, and
@@ -221,25 +232,28 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Addr:                  fc.Server.Addr,
-		JWTSecret:             []byte(fc.Auth.JWTSecret),
-		CSRFKey:               []byte(fc.Auth.CSRFKey),
-		AccessTokenTTL:        fc.Auth.AccessTokenTTL,
-		RefreshTokenTTL:       fc.Auth.RefreshTokenTTL,
-		SecureCookies:         fc.Server.SecureCookies,
-		CompressEnabled:       fc.Server.CompressEnabled,
-		DevMode:               fc.Server.DevMode,
-		TrustProxyHeaders:     fc.Server.TrustProxyHeaders,
-		RedisURL:              fc.Redis.URL,
-		RedisKeyPrefix:        fc.Redis.KeyPrefix,
-		MongoURL:              fc.Mongo.URL,
-		MongoDatabase:         fc.Mongo.Database,
-		MetricsEnabled:        fc.Metrics.Enabled,
-		MetricsAddr:           fc.Metrics.Addr,
-		TracerEnabled:         fc.Tracer.Enabled,
-		TracerServiceName:     fc.Tracer.ServiceName,
-		TracerEndpoint:        fc.Tracer.Endpoint,
-		TracerInsecure:        fc.Tracer.Insecure,
+		Addr:              fc.Server.Addr,
+		JWTSecret:         []byte(fc.Auth.JWTSecret),
+		CSRFKey:           []byte(fc.Auth.CSRFKey),
+		AccessTokenTTL:    fc.Auth.AccessTokenTTL,
+		RefreshTokenTTL:   fc.Auth.RefreshTokenTTL,
+		SecureCookies:     fc.Server.SecureCookies,
+		CompressEnabled:   fc.Server.CompressEnabled,
+		ShutdownTimeout:   fc.Server.ShutdownTimeout,
+		DevMode:           fc.Server.DevMode,
+		TrustProxyHeaders: fc.Server.TrustProxyHeaders,
+		RedisURL:          fc.Redis.URL,
+		RedisKeyPrefix:    fc.Redis.KeyPrefix,
+		MongoURL:          fc.Mongo.URL,
+		MongoDatabase:     fc.Mongo.Database,
+		OTel: OTelConfig{
+			Enabled:        fc.OTel.Enabled,
+			ServiceName:    fc.OTel.ServiceName,
+			Protocol:       fc.OTel.Protocol,
+			Endpoint:       fc.OTel.Endpoint,
+			ExportInterval: fc.OTel.ExportInterval,
+			Insecure:       fc.OTel.Insecure,
+		},
 		RateLimitPublicRate:   fc.RateLimit.PublicRate,
 		RateLimitPublicWindow: fc.RateLimit.PublicWindow,
 		RateLimitAuthRate:     fc.RateLimit.AuthRate,
@@ -280,6 +294,9 @@ func Load() (Config, error) {
 		}
 	}
 
+	if cfg.ShutdownTimeout <= 0 {
+		return Config{}, fmt.Errorf("FULLSTACK_SERVER_SHUTDOWN_TIMEOUT must be positive, got %s", cfg.ShutdownTimeout)
+	}
 	if cfg.AccessTokenTTL <= 0 {
 		return Config{}, fmt.Errorf("FULLSTACK_AUTH_ACCESS_TOKEN_TTL must be positive, got %s", cfg.AccessTokenTTL)
 	}
@@ -301,6 +318,7 @@ func defaultFileConfig() fileConfig {
 		Server: serverConfig{
 			Addr:            DefaultAddr,
 			CompressEnabled: true,
+			ShutdownTimeout: DefaultShutdownTimeout,
 		},
 		Auth: authConfig{
 			AccessTokenTTL:  DefaultAccessTokenTTL,
@@ -308,13 +326,11 @@ func defaultFileConfig() fileConfig {
 		},
 		Redis: redisConfig{KeyPrefix: DefaultRedisKeyPrefix},
 		Mongo: mongoConfig{Database: DefaultMongoDatabase},
-		Metrics: metricsConfig{
-			Enabled: true,
-			Addr:    DefaultMetricsAddr,
-		},
-		Tracer: tracerConfig{
-			ServiceName: DefaultTracerServiceName,
-			Endpoint:    DefaultTracerEndpoint,
+		OTel: otelConfig{
+			ServiceName:    DefaultOTelService,
+			Protocol:       DefaultOTelProtocol,
+			Endpoint:       DefaultOTelEndpoint,
+			ExportInterval: DefaultOTelExportInterval,
 		},
 		RateLimit: rateLimitConfig{
 			PublicRate:   DefaultPublicRateLimit,

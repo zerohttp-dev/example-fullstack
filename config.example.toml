@@ -4,6 +4,8 @@
 
 [server]
 addr = "localhost:8080"
+# How long to wait for in-flight requests to finish during shutdown.
+shutdown_timeout = "30s"
 # dev_mode defaults to true for loopback addresses and false otherwise.
 # dev_mode = true
 # secure_cookies defaults to true outside development.
@@ -31,19 +33,20 @@ key_prefix = "zerohttp-example-fullstack:"
 # url = "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
 database = "zerohttp-example-fullstack"
 
-[metrics]
-# Metrics are served on a separate listener, bound to loopback by default so
-# they are not exposed to the internet.
-enabled = true
-addr = "localhost:9090"
-
-[tracer]
-# Tracing exports over OTLP/gRPC. compose.yaml runs a Jaeger collector.
-# insecure stays false by default; set it true only for a plaintext collector
-# such as the bundled Jaeger.
+[otel]
+# OpenTelemetry export over OTLP for structured logs, HTTP RED metrics
+# (request duration, body sizes, and active requests), and traces.
+# compose.yaml enables it and sends all three signals to Grafana LGTM.
 enabled = false
+# Defaults to config.AppName. Override only if the service needs a different
+# name.
 service_name = "fullstack"
+# OTLP transport: "grpc" or "http". Use port 4317 for gRPC and 4318 for HTTP.
+protocol = "grpc"
 endpoint = "localhost:4317"
+# Batch export interval for logs, metrics, and traces. Zero uses each signal's
+# SDK default.
+export_interval = "5s"
 insecure = false
 
 [pprof]

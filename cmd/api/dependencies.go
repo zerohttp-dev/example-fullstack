@@ -3,10 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"time"
 
 	redisratelimit "go.zerohttp.dev/contrib/middleware/ratelimit/redis/v2"
-	zcotlp "go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2"
+	otelstack "go.zerohttp.dev/contrib/observability/otel/v2"
 
 	"go.zerohttp.dev/example-fullstack/internal/api"
 	"go.zerohttp.dev/example-fullstack/internal/auth"
@@ -14,13 +13,15 @@ import (
 	"go.zerohttp.dev/example-fullstack/internal/store"
 )
 
-// newDependencies wires the optional Redis-backed stores, the MongoDB data
-// store, and the OpenTelemetry tracer. Without FULLSTACK_REDIS_URL,
-// FULLSTACK_MONGO_URL, or FULLSTACK_TRACER_ENABLED they stay in-process or
-// disabled. The returned close function owns the Redis client, the MongoDB
-// client, and the tracer exporter; it is nil when none of them is configured.
+// newDependencies wires structured logging, the optional Redis-backed stores,
+// the MongoDB data store, and the OpenTelemetry logs, metrics, and traces
+// pipelines. Without FULLSTACK_OTEL_ENABLED, logs still go to stdout as JSON
+// with trace fields when a request has an active span, and no external
+// exporters are created. The returned close function owns the Redis client,
+// the MongoDB client, and the OpenTelemetry providers; it is nil when none of
+// them is configured.
 func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func() error, error) {
-	opts := api.Options{}
+	var opts api.Options
 	var closers []func() error
 
 	closeAll := func() error {
@@ -47,21 +48,23 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 		})
 	}
 
-	if cfg.TracerEnabled {
-		tracerImpl, shutdown, err := zcotlp.NewGRPC(ctx, zcotlp.Config{
-			ServiceName: cfg.TracerServiceName,
-			Endpoint:    cfg.TracerEndpoint,
-			Insecure:    cfg.TracerInsecure,
-		})
-		if err != nil {
-			return fail(err)
-		}
-		opts.Tracer = tracerImpl
-		closers = append(closers, func() error {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			return shutdown(shutdownCtx)
-		})
+	stack, err := otelstack.New(ctx, otelstack.Config{
+		Enabled:        cfg.OTel.Enabled,
+		ServiceName:    cfg.OTel.ServiceName,
+		Protocol:       cfg.OTel.Protocol,
+		Endpoint:       cfg.OTel.Endpoint,
+		Insecure:       cfg.OTel.Insecure,
+		ExportInterval: cfg.OTel.ExportInterval,
+	})
+	if err != nil {
+		return fail(err)
+	}
+	opts.Logger = stack.Logger
+	opts.Tracer = stack.Tracer
+	opts.MetricsObserver = stack.Observer
+	opts.MetricsRegistry = stack.Registry
+	if cfg.OTel.Enabled {
+		closers = append(closers, stack.Close)
 	}
 
 	if cfg.RedisURL != "" {
