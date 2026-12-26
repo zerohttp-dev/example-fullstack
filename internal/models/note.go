@@ -16,13 +16,14 @@ type Note struct {
 }
 
 // NoteResponse is the JSON response body for a note owned by the authenticated
-// user.
+// user. Responses are not validated; the validate tags mark fields required in
+// the OpenAPI schema and generated clients.
 type NoteResponse struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        string    `json:"id" validate:"required"`
+	Title     string    `json:"title" validate:"required"`
+	Content   string    `json:"content" validate:"required"`
+	CreatedAt time.Time `json:"created_at" validate:"required"`
+	UpdatedAt time.Time `json:"updated_at" validate:"required"`
 }
 
 // NotesListRequest is the request for GET /api/notes. Limit is a pointer so an
@@ -33,9 +34,10 @@ type NotesListRequest struct {
 	Limit *int   `query:"limit" validate:"min=1,max=100"`
 }
 
-// NotesListResponse is the body of GET /api/notes.
+// NotesListResponse is the body of GET /api/notes. The validate tag marks the
+// field required in the OpenAPI schema and generated clients.
 type NotesListResponse struct {
-	Notes []NoteResponse `json:"notes"`
+	Notes []NoteResponse `json:"notes" validate:"required"`
 }
 
 // NoteCreateRequest is the body of POST /api/notes.
@@ -46,14 +48,14 @@ type NoteCreateRequest struct {
 
 // NotePathRequest is the request for routes addressing a single note.
 type NotePathRequest struct {
-	ID string `path:"id" validate:"required"`
+	ID string `json:"-" path:"id" validate:"required"`
 }
 
 // NoteUpdateRequest is the body of PATCH /api/notes/{id}. Fields are pointers
 // so an omitted field is left unchanged while an explicit empty string clears
 // it. At least one field must be present, enforced by the handler.
 type NoteUpdateRequest struct {
-	ID      string  `path:"id" validate:"required"`
+	ID      string  `json:"-" path:"id" validate:"required"`
 	Title   *string `json:"title" validate:"omitempty,min=1,max=120"`
 	Content *string `json:"content" validate:"omitempty,max=10000"`
 }

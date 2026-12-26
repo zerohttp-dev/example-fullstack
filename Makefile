@@ -1,4 +1,4 @@
-.PHONY: bench check-pre-commit compose-down compose-up dev audit build build-web cover cover-html docker-build docker-run fmt lint run test tidy update-deps web-dev web-install
+.PHONY: bench check-pre-commit client client-check compose-down compose-up dev audit build build-web cover cover-html docker-build docker-run fmt lint run test tidy update-deps web-dev web-install
 
 .DEFAULT: help
 help:
@@ -14,6 +14,10 @@ help:
 	@echo "	generate coverage report"
 	@echo "make cover-html"
 	@echo "	generate coverage HTML report"
+	@echo "make client"
+	@echo "	regenerate the TypeScript client from the OpenAPI document"
+	@echo "make client-check"
+	@echo "	verify the committed TypeScript client is current"
 	@echo "make compose-up"
 	@echo "	run the app and Redis with docker compose"
 	@echo "make compose-down"
@@ -82,6 +86,12 @@ build-web: $(WEB_STAMP)
 
 web-dev: $(WEB_STAMP)
 	cd web && npm run dev
+
+client:
+	go run ./cmd/genclient
+
+client-check:
+	go run ./cmd/genclient -check
 
 # The Go build embeds web/dist, so build the SPA first.
 build: build-web

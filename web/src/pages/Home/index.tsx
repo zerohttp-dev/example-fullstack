@@ -1,6 +1,6 @@
 import { type Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 
-import { ApiError, api, type Note } from "../../lib/api"
+import { ApiError, api, DecodeError, type Note } from "../../lib/api"
 import { useSession } from "../../lib/session"
 
 export const Home: Component = () => {
@@ -247,7 +247,8 @@ export const Home: Component = () => {
 }
 
 function messageOf(err: unknown): string {
-  if (err instanceof ApiError) return err.problem.detail ?? err.problem.title
+  if (err instanceof ApiError) return err.problem?.detail ?? err.problem?.title ?? err.message
+  if (err instanceof DecodeError) return "The server returned an unexpected response."
   return err instanceof Error ? err.message : "Something went wrong."
 }
 

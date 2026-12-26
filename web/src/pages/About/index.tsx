@@ -20,8 +20,8 @@ export const About: Component = () => {
           client echoes the rotating token from a response header.
         </li>
         <li>
-          <strong>Typed API.</strong> Handlers and schemas come from one set of Go structs via <code>openapi</code>,
-          mirrored by a small typed client in <code>web/src/lib/api.ts</code>.
+          <strong>Typed API.</strong> Handlers and schemas come from one set of Go structs via <code>openapi</code>, and{" "}
+          <code>clientgen</code> generates the TypeScript client in <code>web/src/api</code> from the served document.
         </li>
         <li>
           <strong>Secure defaults.</strong> Security headers, body limits, request IDs, panic recovery, compression, and
